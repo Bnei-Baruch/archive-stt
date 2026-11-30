@@ -910,14 +910,19 @@ func TestPutAutoAnnotation(t *testing.T) {
 	check(t, []interface{}{rec.Code, out.Result, out.Annotation.Rev, out.Annotation.End},
 		[]interface{}{200, "updated", 2, 71.0})
 
-	// the status is the pass's own: always a suggestion
-	rec, out = put(`{"kind":"clip","file_uid":"AudioOr1","start":1,"end":2,"origin":"o","status":"accepted"}`)
-	check(t, []interface{}{rec.Code, out.Annotation.Status}, []interface{}{201, "suggested"})
+	// sure: accepted at once, public
+	rec, out = put(strings.Replace(body, `"end":70`, `"end":71,"status":"accepted"`, 1))
+	check(t, []interface{}{rec.Code, out.Result, out.Annotation.Rev, out.Annotation.Status},
+		[]interface{}{200, "updated", 3, "accepted"})
+	var list []*models.Annotation
+	check(t, e.do("GET", "/cus/Unit0001/annotations", &list).Code, 200)
+	check(t, len(list), 1)
 	rec, _ = put(body, func(r *http.Request) { r.RemoteAddr = "10.0.0.5:1234" })
 	check(t, rec.Code, 403)
 	for _, bad := range []string{`{"kind":"clip","file_uid":"AudioOr1","start":1,"end":2}`,
 		`{"kind":"clip","file_uid":"x","start":1,"end":2,"origin":"o"}`,
 		`{"kind":"clip","file_uid":"AudioOr1","start":3,"end":2,"origin":"o"}`,
+		`{"kind":"clip","file_uid":"AudioOr1","start":1,"end":2,"origin":"o","status":"rejected"}`,
 		`not json`} {
 		rec, _ = put(bad)
 		if rec.Code != 400 {

@@ -80,8 +80,26 @@ func TestPutAuto(t *testing.T) {
 		t.Fatalf("%+v", list)
 	}
 
-	// a person accepted it: the automatic pass leaves it
-	if _, err := s.DB.Exec("UPDATE annotation SET status = 'accepted' WHERE id = ?", a.ID); err != nil {
+	// accepted at once (sure); found again as a suggestion: the automatic pass may change its own status
+	acc := clip(10, 71.5, "שמעתי רמ\"ז")
+	acc.Status = "accepted"
+	if put(acc, AutoUpdated).Rev != 4 {
+		t.Fatalf("%+v", acc)
+	}
+	put(acc, AutoUnchanged)
+	list, _ = s.Annotations("Unit0001", models.AnnotationFilter{Statuses: []string{"accepted"}, To: -1})
+	if len(list) != 1 || list[0].ID != a.ID {
+		t.Fatalf("%+v", list)
+	}
+	bad := clip(10, 71.5, "x")
+	bad.Status = "rejected"
+	if _, err := s.PutAuto(bad); err == nil {
+		t.Fatal("rejected written automatically")
+	}
+
+	// a person accepted it (a revision of theirs): the automatic pass leaves it
+	if _, err := s.DB.Exec(`INSERT INTO annotation_rev (annotation_id, rev, source, file_uid, start_s, end_s, status,
+		needs_review, data, created) VALUES (?, 5, 'human', 'AudioOr1', 10, 71.5, 'accepted', 0, '{}', 'x')`, a.ID); err != nil {
 		t.Fatal(err)
 	}
 	put(clip(11, 72, "x"), AutoKept)
@@ -90,7 +108,7 @@ func TestPutAuto(t *testing.T) {
 	}
 
 	// split by a person into two pieces of the same origin: kept, nothing added
-	if _, err := s.DB.Exec("UPDATE annotation SET status = 'suggested' WHERE id = ?", a.ID); err != nil {
+	if _, err := s.DB.Exec("DELETE FROM annotation_rev WHERE source = 'human'"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.DB.Exec(`INSERT INTO annotation (cu_uid, kind, file_uid, start_s, end_s, source, status, origin,
