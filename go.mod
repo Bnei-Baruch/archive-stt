@@ -7,6 +7,7 @@ require (
 	github.com/pmezard/go-difflib v1.0.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/viper v1.21.0
+	gonum.org/v1/gonum v0.17.0
 	modernc.org/sqlite v1.63.0
 )
 
