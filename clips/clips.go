@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,7 +27,6 @@ import (
 	"github.com/Bnei-Baruch/archive-stt/audiomatch"
 	"github.com/Bnei-Baruch/archive-stt/kmedia"
 	"github.com/Bnei-Baruch/archive-stt/markup"
-	"github.com/Bnei-Baruch/archive-stt/mdb"
 	"github.com/Bnei-Baruch/archive-stt/models"
 	"github.com/Bnei-Baruch/archive-stt/search"
 )
@@ -50,6 +50,67 @@ const (
 	ReasonNoFile  = "no file"
 	ReasonError   = "error"
 )
+
+// Pair is a clip and a unit it was cut from (MDB's content_unit_derivations; scripts/clips-pairs.sql)
+type Pair struct {
+	Clip       string
+	Source     string
+	SourceType string // LESSON_PART, VIDEO_PROGRAM_CHAPTER, ...
+	Sources    int    // the clip's sources, of every type
+}
+
+// ReadPairs reads the pairs: clip<TAB>source<TAB>type<TAB>the clip's sources per line (# -- a comment), from a file
+// or stdin ("-"), of these types (all if none), only the clips with one source if single; a source's clips
+// together (its sound is decoded once for them all), in the order the sources come
+func ReadPairs(path string, stdin io.Reader, types []string, single bool) ([]Pair, error) {
+	in := stdin
+	if path != "-" {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		in = f
+	}
+	want := map[string]bool{}
+	for _, t := range types {
+		want[t] = true
+	}
+	bySource := map[string][]Pair{}
+	var order []string
+	sc := bufio.NewScanner(in)
+	for n := 1; sc.Scan(); n++ {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		f := strings.Split(line, "\t")
+		if len(f) != 4 {
+			return nil, fmt.Errorf("%s:%d: clip, source, type, sources -- by TABs", path, n)
+		}
+		p := Pair{Clip: f[0], Source: f[1], SourceType: f[2]}
+		var err error
+		if p.Sources, err = strconv.Atoi(f[3]); err != nil || !kmedia.UIDRe.MatchString(p.Clip) ||
+			!kmedia.UIDRe.MatchString(p.Source) {
+			return nil, fmt.Errorf("%s:%d: clip, source, type, sources -- by TABs", path, n)
+		}
+		if len(want) > 0 && !want[p.SourceType] || single && p.Sources != 1 {
+			continue
+		}
+		if _, seen := bySource[p.Source]; !seen {
+			order = append(order, p.Source)
+		}
+		bySource[p.Source] = append(bySource[p.Source], p)
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	var out []Pair
+	for _, s := range order {
+		out = append(out, bySource[s]...)
+	}
+	return out, nil
+}
 
 // ErrNoMarkup: the unit has no markup (in that language)
 var ErrNoMarkup = errors.New("no markup")
@@ -116,7 +177,7 @@ func readPairs(path string) (map[string]string, error) {
 
 // Prepare reads the lists and leaves out the pairs done: found, or not found for a reason other than an error
 // (unless Again)
-func (r *Runner) Prepare(pairs []mdb.ClipSource) ([]mdb.ClipSource, error) {
+func (r *Runner) Prepare(pairs []Pair) ([]Pair, error) {
 	found, err := readPairs(r.FoundPath)
 	if err != nil {
 		return nil, err
@@ -129,7 +190,7 @@ func (r *Runner) Prepare(pairs []mdb.ClipSource) ([]mdb.ClipSource, error) {
 	for k := range found {
 		r.found[k] = true
 	}
-	var todo []mdb.ClipSource
+	var todo []Pair
 	for _, p := range pairs {
 		k := key(p.Clip, p.Source)
 		reason, notFound := r.notFound[k]
@@ -162,7 +223,7 @@ func (r *Runner) progress() string {
 	return fmt.Sprintf("[%d/%d]", r.done, r.total)
 }
 
-func (r *Runner) markFound(p mdb.ClipSource, line string, took time.Duration) error {
+func (r *Runner) markFound(p Pair, line string, took time.Duration) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.done++
@@ -192,7 +253,7 @@ func (r *Runner) markFound(p mdb.ClipSource, line string, took time.Duration) er
 	return nil
 }
 
-func (r *Runner) markNotFound(p mdb.ClipSource, reason string, took time.Duration) error {
+func (r *Runner) markNotFound(p Pair, reason string, took time.Duration) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.done++
@@ -367,9 +428,9 @@ type lesson struct {
 	features  *audiomatch.Features
 }
 
-// Run finds the pairs' clips in their lessons, a lesson after another (the pairs by lesson, as ClipSources gives
+// Run finds the pairs' clips in their lessons, a lesson after another (the pairs by lesson, as ReadPairs gives
 // them); an error only if a list cannot be written
-func (r *Runner) Run(ctx context.Context, pairs []mdb.ClipSource) error {
+func (r *Runner) Run(ctx context.Context, pairs []Pair) error {
 	parallel := max(1, r.Parallel)
 	r.total = len(pairs)
 	for i := 0; i < len(pairs); {
@@ -391,7 +452,7 @@ func (r *Runner) Run(ctx context.Context, pairs []mdb.ClipSource) error {
 	return nil
 }
 
-func (r *Runner) runLesson(ctx context.Context, pairs []mdb.ClipSource, parallel int) error {
+func (r *Runner) runLesson(ctx context.Context, pairs []Pair, parallel int) error {
 	t0 := time.Now()
 	l := &lesson{uid: pairs[0].Source}
 	all := func(reason string) error {
@@ -422,7 +483,7 @@ func (r *Runner) runLesson(ctx context.Context, pairs []mdb.ClipSource, parallel
 		l.features = audiomatch.Feature(l.pcm)
 	}
 
-	work := make(chan mdb.ClipSource)
+	work := make(chan Pair)
 	errs := make(chan error, len(pairs))
 	var wg sync.WaitGroup
 	for w := 0; w < parallel; w++ {
@@ -445,7 +506,7 @@ func (r *Runner) runLesson(ctx context.Context, pairs []mdb.ClipSource, parallel
 	return <-errs // nil if none
 }
 
-func (r *Runner) runClip(ctx context.Context, l *lesson, p mdb.ClipSource) error {
+func (r *Runner) runClip(ctx context.Context, l *lesson, p Pair) error {
 	t0 := time.Now()
 	notFound := func(reason string) error { return r.markNotFound(p, reason, time.Since(t0)) }
 	file, marked, err := r.unitFile(p.Clip)

@@ -15,10 +15,8 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/Bnei-Baruch/archive-stt/audiomatch"
-	"github.com/Bnei-Baruch/archive-stt/batch"
 	"github.com/Bnei-Baruch/archive-stt/clips"
 	"github.com/Bnei-Baruch/archive-stt/kmedia"
-	"github.com/Bnei-Baruch/archive-stt/mdb"
 )
 
 var clipsFlags struct {
@@ -28,18 +26,20 @@ var clipsFlags struct {
 }
 
 var clipsCmd = &cobra.Command{
-	Use:   "clips [uid | file | -] ...",
+	Use:   "clips <pairs file | ->",
 	Short: "Find MDB's Hebrew clips in the lessons they were cut from, by their sound, and write them as annotations",
 	Long: `Find MDB's clips in the lessons they were cut from, by their sound (audiomatch), and write each found one to
 the lesson as an automatic annotation (PUT /cus/{lesson}/annotations/auto: kind clip, origin mdb:<clip uid>).
 
-    archive-stt clips --single                       # the clips with one LESSON_PART source
-    archive-stt clips --types VIDEO_PROGRAM_CHAPTER  # those cut from chapters of programs
-    archive-stt clips --dry-run --limit 20           # which files would be compared; nothing decoded or written
-    archive-stt clips hxIIatsc clips.txt             # only these clips (a uid per line, as markup takes them)
+    psql "$MDB_URL" -At -F $'\t' -f scripts/clips-pairs.sql > clips-pairs.txt    # once
+    archive-stt clips --single clips-pairs.txt                       # the clips with one LESSON_PART source
+    archive-stt clips --types VIDEO_PROGRAM_CHAPTER clips-pairs.txt  # those cut from chapters of programs
+    archive-stt clips --dry-run --limit 20 clips-pairs.txt           # which files would be compared, no more
+    grep -e hxIIatsc -e 5CQ9bQd9 clips-pairs.txt | archive-stt clips --types "" -   # only these clips
 
-The pairs clip -> source come from MDB (mdb.url, read only): public clips with an original Hebrew file, public
-sources of --types (comma separated; "" -- all). A lesson's sound is decoded once for all its clips; --parallel
+The pairs clip -> source: a list made once from MDB by scripts/clips-pairs.sql (clip, source, its type, the clip's
+sources -- by TABs): public clips with an original Hebrew file and their public sources. Of them: --types (comma
+separated; "" -- all), --single. A lesson's sound is decoded once for all its clips; --parallel
 clips of a lesson are matched at once. The files are those of the units' markup, else as markup would take them.
 Found and sure -- accepted (public); else suggested with needs_review (coverage < 0.8, not in order, a gap over a
 minute, no piece refined on the waveform, or, both marked up, under half of the clip's words the lesson's).
@@ -48,7 +48,8 @@ Lists: --found (clip, lesson, start-end, score, coverage, pieces, status, result
 (clip, lesson, reason); a pair in them is not done again, but one not found by an error -- unless --again.
 The server: as for markup (an SSH tunnel by --ssh / markup.ssh, or --no-ssh --url). Ctrl+C: the lesson's clips
 are finished, no next lesson; a second one leaves at once.`,
-	Run: clipsFn,
+	Args: cobra.ExactArgs(1),
+	Run:  clipsFn,
 }
 
 func init() {
@@ -70,53 +71,15 @@ func init() {
 
 func clipsFn(cmd *cobra.Command, args []string) {
 	fl := clipsFlags
-	mdbURL := viper.GetString("mdb.url")
-	if mdbURL == "" {
-		fatal("mdb.url (ARCHIVE_STT_MDB_URL): the clips and their sources are read from MDB")
-	}
-	var only map[string]bool
-	if len(args) > 0 {
-		uids, err := batch.ReadUIDs(args, os.Stdin)
-		if err != nil {
-			fatal("%v", err)
-		}
-		only = map[string]bool{}
-		for _, u := range uids {
-			only[u] = true
-		}
-	}
 	var types []string
 	for _, t := range strings.Split(fl.types, ",") {
 		if t = strings.TrimSpace(t); t != "" {
 			types = append(types, t)
 		}
 	}
-
-	db, err := mdb.Open(mdbURL)
+	pairs, err := clips.ReadPairs(args[0], os.Stdin, types, fl.single)
 	if err != nil {
-		fatal("mdb: %v", err)
-	}
-	all, err := db.ClipSources(types, fl.single)
-	db.Close()
-	if err != nil {
-		fatal("mdb: %v", err)
-	}
-	pairs := all[:0:0]
-	given := map[string]bool{}
-	for _, p := range all {
-		if only == nil || only[p.Clip] {
-			pairs = append(pairs, p)
-			given[p.Clip] = true
-		}
-	}
-	if only != nil && len(given) < len(only) {
-		var none []string
-		for u := range only {
-			if !given[u] {
-				none = append(none, u)
-			}
-		}
-		fmt.Printf("no source of these types in MDB: %s\n", strings.Join(none, " "))
+		fatal("%v", err)
 	}
 
 	client := &http.Client{Timeout: 60 * time.Second}

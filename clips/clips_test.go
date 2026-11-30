@@ -18,7 +18,6 @@ import (
 
 	"github.com/Bnei-Baruch/archive-stt/audiomatch"
 	"github.com/Bnei-Baruch/archive-stt/kmedia"
-	"github.com/Bnei-Baruch/archive-stt/mdb"
 	"github.com/Bnei-Baruch/archive-stt/models"
 )
 
@@ -173,7 +172,7 @@ func TestRun(t *testing.T) {
 			Decode: decode, Parallel: 2, FoundPath: filepath.Join(dir, "found.txt"),
 			NotFoundPath: filepath.Join(dir, "not-found.txt"), Out: &out}
 	}
-	pairs := []mdb.ClipSource{
+	pairs := []Pair{
 		{Clip: "Clip0001", Source: "Lesson01", SourceType: "LESSON_PART", Sources: 1},
 		{Clip: "Clip0002", Source: "Lesson01", SourceType: "LESSON_PART", Sources: 1},
 		{Clip: "Clip0003", Source: "Lesson01", SourceType: "LESSON_PART", Sources: 1}, // no such unit in kmedia
@@ -237,5 +236,35 @@ func TestRun(t *testing.T) {
 	// the lesson with no words: not checked by them
 	if a := f.puts["Lesson03/mdb:Clip0001"]; a == nil || a.Data["text_match"] != nil {
 		t.Fatalf("%+v", a)
+	}
+}
+
+func TestReadPairs(t *testing.T) {
+	in := "# clip, source, type, sources\n" +
+		"Clip0001\tLesson01\tLESSON_PART\t1\n" +
+		"Clip0002\tLesson02\tLESSON_PART\t2\n" +
+		"Clip0002\tProgCh01\tVIDEO_PROGRAM_CHAPTER\t2\n" +
+		"Clip0003\tLesson01\tLESSON_PART\t1\n"
+	got := func(types []string, single bool) string {
+		t.Helper()
+		pairs, err := ReadPairs("-", strings.NewReader(in), types, single)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s []string
+		for _, p := range pairs {
+			s = append(s, p.Clip+">"+p.Source)
+		}
+		return strings.Join(s, " ")
+	}
+	// a source's clips together
+	if g := got(nil, false); g != "Clip0001>Lesson01 Clip0003>Lesson01 Clip0002>Lesson02 Clip0002>ProgCh01" {
+		t.Fatal(g)
+	}
+	if g := got([]string{"LESSON_PART"}, true); g != "Clip0001>Lesson01 Clip0003>Lesson01" {
+		t.Fatal(g)
+	}
+	if _, err := ReadPairs("-", strings.NewReader("Clip0001 Lesson01\n"), nil, false); err == nil {
+		t.Fatal("no error")
 	}
 }
