@@ -372,6 +372,25 @@ archive-stt:
       `origin=mdb:<клип>`, `data`: `clip_file_uid`, `method=audio`, `score`, `coverage`, `ordered`, `pieces`);
       `needs_review`: `coverage` < 0,8, не по порядку, разрыв > 60 с, ни один кусок не уточнён по волне. Не найден по
       звуку — `clips-not-found.txt` (потом: разметка урока и поиск по словам).
+      Устройство (решено 2026-11-30): CLI на ai-tools (`--no-ssh`, как батч разметки) читает MDB (`mdb.url`), сам
+      считает `audiomatch` и пишет через сервер (`PUT .../annotations/auto`, писатель SQLite — только сервер); по
+      одному клипу; урок декодируется раз на все его клипы (признаки урока — `audiomatch.Feature`, передать в
+      `Locate`). Списки как у `markup`: `clips-found.txt` (клип, урок, время, `score`, `coverage`, кусков),
+      `clips-not-found.txt` (клип, урок, причина: звук не совпал / нет источника / нет файла / ошибка). Без таблицы
+      отчёта, пока нет инкрементального прохода (новые клипы MDB, заменённый файл клипа — новый `clip_file_uid`).
+      Клип из нескольких уроков — аннотация на каждый, где нашёлся (тот же `origin`); смонтированный — одна на весь
+      участок, куски в `data.pieces`. Название и описание клипа не копируем: они у юнита MDB.
+      MDB (2026-11-30): публичных ивритских клипов (`CLIP`, `heb_o_`) 22 897 — с аудио 17 739, только видео 5 152;
+      с источником в `content_unit_derivations` — 12 472 (пар 15 268, уроков 4 178, у 2 796 клипов источников
+      несколько); источники: `LESSON_PART` 9 760, `VIDEO_PROGRAM_CHAPTER` 5 158, `CLIP` 222, прочее мало. Время клипа
+      в MDB не хранится (`operations`/`trim` — у 63 клипов, по шкале захвата — бесполезно).
+      Порядок: сначала клипы с одним источником `LESSON_PART` (проба — 25 таких: все найдены по звуку); затем
+      несколько источников и `VIDEO_PROGRAM_CHAPTER`; без источника — кандидаты по `film_date` и имени файла (как
+      делал удалённый `/locate` ai-trns: `ai_trns/locate/kmedia.py` в истории ai-trns, коммит `70674d8`).
+- [ ] Разметка: файл без аудио — видео. `kmedia.LessonFiles` берёт только `audio/mpeg`: юниты лишь с видео (5 152
+      клипа) не размечаются (422). Брать аудио, иначе самое лёгкое видео; и передавать `uid` в задачу ai-trns
+      (`CreateWordsJob`): тогда ai-trns сам берёт другой файл юнита, если в этом нет звука (упал `MqPoRFN8`: «no audio …
+      no kmedia unit id»).
 - [ ] Автокандидаты клипов (например, из глав `qa` и `reading`), `status=suggested`.
 - [ ] Keycloak: проверка токена (JWKS), роль `archive-stt-admin`.
 - [ ] Принять / отклонить кандидата (`PATCH /annotations/{id}`, только `admin`); публично — только принятые.
@@ -428,6 +447,13 @@ ai-trns:
       workflow с `DEPLOY_*` на `AI_TOOLS_SSH_*` (нужен admin на ai-trns или те же секреты организации), проверить
       деплой, убрать старый ключ `github-actions ai-trns deploy` из `authorized_keys` на `ngx` и ai-tools и его
       секреты `DEPLOY_*`.
+- [ ] **CodeQL — на Go.** Сканирование по умолчанию настроено 2026-11-15 на `actions` + `python` (тогда код был на
+      Python); с перехода на Go (PR #1) анализ Python падает («could not process any code written in Python»), Go не
+      сканируется. Перевести на `actions` + `go`:
+      `gh api -X PATCH repos/Bnei-Baruch/archive-stt/code-scanning/default-setup -f state=configured -f 'languages[]=actions' -f 'languages[]=go'`
+      — 2026-11-30 отказ 422: статистика языков GitHub ещё старая (`GET /repos/.../languages`: только Python 44 КБ,
+      хотя `.py` в репо нет, `.go` — 43). Ждём пересчёта и повторяем; если застрянет — явный workflow
+      `.github/workflows/codeql.yml` (`go`, `actions`) вместо настройки по умолчанию.
 
 ## Открытые вопросы
 
