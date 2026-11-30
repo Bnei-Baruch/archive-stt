@@ -5,8 +5,10 @@ name: CI/CD
 # next to ai-trns: the binary /home/archive-stt/bin/archive-stt (linux/amd64, built here), settings
 # /home/archive-stt/archive-stt.env (written here from the repo's secrets and variables), data in
 # ARCHIVE_STT_DATA_DIR, systemd unit archive-stt. The first run sets the host up (user, data dir, unit).
-# SSH goes through a jump host, as for ai-trns -- secrets DEPLOY_HOST, DEPLOY_JUMP_HOST, DEPLOY_KNOWN_HOSTS,
-# DEPLOY_SSH_KEY (the same values as ai-trns's).
+# SSH goes through a jump host (ngx) to ai-tools -- secrets AI_TOOLS_SSH_HOST (ai-tools as the jump host sees it),
+# AI_TOOLS_SSH_JUMP_HOST, AI_TOOLS_SSH_KNOWN_HOSTS (both hosts' keys), AI_TOOLS_SSH_DEPLOY_KEY (a key only for this:
+# on the jump host it may only open a tunnel to ai-tools' SSH, on ai-tools root takes it only from the jump host).
+# The same for every repo deployed to ai-tools: meant to become organization secrets.
 # Settings: secrets ARCHIVE_STT_AI_TRNS_URL, ARCHIVE_STT_AI_TRNS_KEY, ARCHIVE_STT_API_KEYS (name:key,...; empty =
 # from the host itself), ARCHIVE_STT_MDB_URL (read only; empty = words from the STT only); variables ARCHIVE_STT_DATA_DIR, ARCHIVE_STT_KMEDIA_URL, ARCHIVE_STT_CDN_URL,
 # ARCHIVE_STT_PORT.
@@ -47,10 +49,10 @@ jobs:
 
       - name: Set up SSH
         env:
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          JUMP_HOST: ${{ secrets.DEPLOY_JUMP_HOST }}
+          SSH_KEY: ${{ secrets.AI_TOOLS_SSH_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.AI_TOOLS_SSH_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.AI_TOOLS_SSH_HOST }}
+          JUMP_HOST: ${{ secrets.AI_TOOLS_SSH_JUMP_HOST }}
         run: |
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
