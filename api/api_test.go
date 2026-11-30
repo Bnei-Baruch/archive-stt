@@ -882,3 +882,46 @@ func TestAnnotationsOfAnOrigin(t *testing.T) {
 	check(t, len(list), 0)
 	check(t, e.do("GET", "/annotations", nil).Code, 400)
 }
+
+// PUT /cus/{uid}/annotations/auto: created, unchanged, updated; from elsewhere without a key: 403
+func TestPutAutoAnnotation(t *testing.T) {
+	e := newEnv(t)
+	put := func(body string, opts ...func(*http.Request)) (*httptest.ResponseRecorder, *AutoAnnotation) {
+		t.Helper()
+		req := httptest.NewRequest("PUT", "/cus/Unit0001/annotations/auto", strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:50000"
+		for _, o := range opts {
+			o(req)
+		}
+		rec := httptest.NewRecorder()
+		e.handler.ServeHTTP(rec, req)
+		out := new(AutoAnnotation)
+		json.Unmarshal(rec.Body.Bytes(), out)
+		return rec, out
+	}
+	body := `{"kind":"clip","file_uid":"AudioOr1","start":10,"end":70,"origin":"mdb:Clip0001",` +
+		`"data":{"clip_file_uid":"ClipAud1","method":"audio","score":0.99}}`
+	rec, out := put(body)
+	check(t, []interface{}{rec.Code, out.Result, out.Annotation.CuUID, *out.Annotation.Author, out.Annotation.Status},
+		[]interface{}{201, "created", "Unit0001", "local", "suggested"})
+	rec, out = put(body)
+	check(t, []interface{}{rec.Code, out.Result, out.Annotation.Rev}, []interface{}{200, "unchanged", 1})
+	rec, out = put(strings.Replace(body, `"end":70`, `"end":71`, 1))
+	check(t, []interface{}{rec.Code, out.Result, out.Annotation.Rev, out.Annotation.End},
+		[]interface{}{200, "updated", 2, 71.0})
+
+	// the status is the pass's own: always a suggestion
+	rec, out = put(`{"kind":"clip","file_uid":"AudioOr1","start":1,"end":2,"origin":"o","status":"accepted"}`)
+	check(t, []interface{}{rec.Code, out.Annotation.Status}, []interface{}{201, "suggested"})
+	rec, _ = put(body, func(r *http.Request) { r.RemoteAddr = "10.0.0.5:1234" })
+	check(t, rec.Code, 403)
+	for _, bad := range []string{`{"kind":"clip","file_uid":"AudioOr1","start":1,"end":2}`,
+		`{"kind":"clip","file_uid":"x","start":1,"end":2,"origin":"o"}`,
+		`{"kind":"clip","file_uid":"AudioOr1","start":3,"end":2,"origin":"o"}`,
+		`not json`} {
+		rec, _ = put(bad)
+		if rec.Code != 400 {
+			t.Fatalf("%s: %d", bad, rec.Code)
+		}
+	}
+}

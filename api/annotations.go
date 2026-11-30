@@ -1,11 +1,15 @@
 package api
 
 import (
+	"encoding/json"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/Bnei-Baruch/archive-stt/kmedia"
 	"github.com/Bnei-Baruch/archive-stt/models"
+	"github.com/Bnei-Baruch/archive-stt/store"
 )
 
 // Public sees the accepted annotations only; a caller with a key (or on this host) sees them all
@@ -147,4 +151,74 @@ func (h *Handlers) GetAnnotationRevisions(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, revs)
+}
+
+// MaxAnnotationBody: bytes of an annotation written at once
+const MaxAnnotationBody = 1 << 20
+
+// AutoAnnotation is what PUT /cus/{uid}/annotations/auto answers: what was done and the annotation as stored
+type AutoAnnotation struct {
+	Result     string             `json:"result"` // created | updated | unchanged | kept
+	Annotation *models.Annotation `json:"annotation"`
+}
+
+// PutAutoAnnotation: PUT /cus/{uid}/annotations/auto {kind, file_uid, start, end, origin, needs_review, data, texts}
+// -> an automatic annotation (source auto, status suggested) written: the lesson's one of that kind and origin is
+// replaced while no person has touched it (store.PutAuto). With a key or from this host; 201 created, else 200.
+func (h *Handlers) PutAutoAnnotation(w http.ResponseWriter, r *http.Request) {
+	author, ok := h.mayStart(w, r)
+	if !ok {
+		return
+	}
+	uid, ok := uidParam(w, r)
+	if !ok {
+		return
+	}
+	a := new(models.Annotation)
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxAnnotationBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(a); err != nil {
+		fail(w, http.StatusBadRequest, "body: an annotation as JSON: "+err.Error())
+		return
+	}
+	switch {
+	case strings.TrimSpace(a.Kind) == "":
+		fail(w, http.StatusBadRequest, "kind required")
+		return
+	case a.Origin == nil || strings.TrimSpace(*a.Origin) == "":
+		fail(w, http.StatusBadRequest, "origin required: what the annotation is made from")
+		return
+	case !kmedia.UIDRe.MatchString(a.FileUID):
+		fail(w, http.StatusBadRequest, "file_uid: the MDB file the time is on")
+		return
+	case a.Start < 0 || a.End < a.Start || math.IsInf(a.End, 0) || math.IsNaN(a.Start) || math.IsNaN(a.End):
+		fail(w, http.StatusBadRequest, "start, end: seconds, start <= end")
+		return
+	}
+	a.ID, a.CuUID = 0, uid
+	if a.Author == nil || *a.Author == "" {
+		a.Author = &author
+	}
+	result, err := h.Pipeline.Store.PutAuto(a)
+	if err != nil {
+		internal(w, r, err)
+		return
+	}
+	if result == store.AutoKept {
+		// the one a person touched; split into a few by a person: none
+		stored := (*models.Annotation)(nil)
+		if a.ID != 0 {
+			if stored, err = h.Pipeline.Store.GetAnnotation(a.ID); err != nil {
+				internal(w, r, err)
+				return
+			}
+		}
+		a = stored
+	}
+	w.Header().Set(cacheControl, fresh)
+	status := http.StatusOK
+	if result == store.AutoCreated {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, AutoAnnotation{Result: result, Annotation: a})
 }

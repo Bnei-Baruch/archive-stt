@@ -25,6 +25,10 @@
 //	GET  /cus/{uid}/annotations?kind=&status=&from=&to=
 //	                                               the lesson's annotations (clips, ...) with their texts, by time;
 //	                                               public: accepted only, other statuses with a key / from this host
+//	PUT  /cus/{uid}/annotations/auto              an automatic annotation (a clip found in the lesson, ...) written:
+//	                                               found again by its kind and origin, replaced while no person has
+//	                                               touched it -> 201 created / 200 {result, annotation} (X-API-Key /
+//	                                               this host)
 //	GET  /annotations?origin=&kind=&status=&from=&to=
 //	                                               the annotations made from origin in every lesson (a clip:
 //	                                               mdb:<its unit uid> -> where it is); the rest as above
@@ -51,6 +55,7 @@ func Handler(h *Handlers) http.Handler {
 	mux.HandleFunc("GET /cus/{uid}/runs", h.GetRuns)
 	mux.HandleFunc("GET /cus/{uid}/runs/{id}", h.GetRun)
 	mux.HandleFunc("GET /cus/{uid}/annotations", h.GetAnnotations)
+	mux.HandleFunc("PUT /cus/{uid}/annotations/auto", h.PutAutoAnnotation)
 	mux.HandleFunc("GET /annotations", h.GetAnnotationsOf)
 	mux.HandleFunc("GET /annotations/{id}", h.GetAnnotation)
 	mux.HandleFunc("GET /annotations/{id}/revisions", h.GetAnnotationRevisions)
