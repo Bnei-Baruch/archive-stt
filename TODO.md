@@ -419,6 +419,15 @@ ai-trns:
 
 - [ ] Данные из видео (кадры, рисунки): какие и как извлекать.
 - [ ] Метки kmedia: переносить ли в archive-stt (см. открытые вопросы).
+- [ ] **Секреты деплоя — в организацию.** `AI_TOOLS_SSH_HOST`, `AI_TOOLS_SSH_JUMP_HOST`, `AI_TOOLS_SSH_KNOWN_HOSTS`,
+      `AI_TOOLS_SSH_DEPLOY_KEY` (ключ `github-actions ai-tools deploy`, 2026-11-30) сейчас — секреты репо archive-stt
+      (и в локальном `.env`). Они общие для всех репо, что деплоятся на ai-tools: место — секреты организации с
+      доступом для archive-stt и ai-trns. Нужен админ организации (amnonbb, edoshor, gshilin, sagidaus, vshiray,
+      yosefy): дать право «Manage organization Actions secrets» (custom role) → `gh auth refresh -s admin:org` →
+      перенести значения, удалить секреты репо (workflow не меняется: те же имена). Затем ai-trns: перевести его
+      workflow с `DEPLOY_*` на `AI_TOOLS_SSH_*` (нужен admin на ai-trns или те же секреты организации), проверить
+      деплой, убрать старый ключ `github-actions ai-trns deploy` из `authorized_keys` на `ngx` и ai-tools и его
+      секреты `DEPLOY_*`.
 
 ## Открытые вопросы
 
