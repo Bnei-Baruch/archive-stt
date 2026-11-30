@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -822,4 +823,62 @@ func TestContentUnitsWithoutTranscriptAndTheirContent(t *testing.T) {
 	if r.Start == nil || *r.End <= *r.Start {
 		t.Fatalf("%+v", r)
 	}
+}
+
+// Annotations: public sees the accepted ones; with a key (here: from this host) any status
+func TestAnnotations(t *testing.T) {
+	e := newEnv(t)
+	origin := "mdb:Clip0001"
+	a := &models.Annotation{CuUID: "Unit0001", Kind: "clip", FileUID: "AudioOr1", Start: 10, End: 70, Origin: &origin,
+		Texts: map[string]models.AnnotationText{"he": {Title: "שמעתי"}}}
+	if _, err := e.p.Store.PutAuto(a); err != nil {
+		t.Fatal(err)
+	}
+	remote := func(r *http.Request) { r.RemoteAddr = "10.0.0.5:1234" }
+	var list []models.Annotation
+	check(t, e.do("GET", "/cus/Unit0001/annotations", &list, remote).Code, 200)
+	check(t, len(list), 0)
+	check(t, e.do("GET", "/cus/Unit0001/annotations?status=suggested", nil, remote).Code, 403)
+	check(t, e.do("GET", "/cus/Unit0001/annotations?status=suggested", &list).Code, 200)
+	check(t, []interface{}{len(list), list[0].ID, list[0].Texts["he"].Title}, []interface{}{1, a.ID, "שמעתי"})
+	check(t, e.do("GET", "/cus/Unit0001/annotations?status=all&kind=clip&from=60&to=100", &list).Code, 200)
+	check(t, len(list), 1)
+	check(t, e.do("GET", "/cus/Unit0001/annotations?status=all&from=71", &list).Code, 200)
+	check(t, len(list), 0)
+	check(t, e.do("GET", "/cus/Unit0001/annotations?status=bogus", nil).Code, 400)
+
+	path := "/annotations/" + strconv.FormatInt(a.ID, 10)
+	check(t, e.do("GET", path, nil, remote).Code, 404)
+	one := new(models.Annotation)
+	check(t, e.do("GET", path, one).Code, 200)
+	check(t, one.Status, "suggested")
+	var revs []models.AnnotationRev
+	check(t, e.do("GET", path+"/revisions", &revs).Code, 200)
+	check(t, len(revs), 1)
+
+	if _, err := e.p.Store.DB.Exec("UPDATE annotation SET status = 'accepted'"); err != nil {
+		t.Fatal(err)
+	}
+	check(t, e.do("GET", path, one, remote).Code, 200)
+	check(t, e.do("GET", "/cus/Unit0001/annotations", &list, remote).Code, 200)
+	check(t, len(list), 1)
+	check(t, e.do("GET", "/annotations/x", nil).Code, 400)
+}
+
+// GET /annotations?origin=: where a clip is, in every lesson
+func TestAnnotationsOfAnOrigin(t *testing.T) {
+	e := newEnv(t)
+	origin := "mdb:Clip0001"
+	for _, cu := range []string{"Unit0001", "Unit0002"} {
+		a := &models.Annotation{CuUID: cu, Kind: "clip", FileUID: "AudioOr1", Start: 10, End: 70, Origin: &origin}
+		if _, err := e.p.Store.PutAuto(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var list []models.Annotation
+	check(t, e.do("GET", "/annotations?origin=mdb:Clip0001&status=suggested", &list).Code, 200)
+	check(t, []interface{}{len(list), list[0].CuUID, list[1].CuUID}, []interface{}{2, "Unit0001", "Unit0002"})
+	check(t, e.do("GET", "/annotations?origin=mdb:Clip0001", &list).Code, 200)
+	check(t, len(list), 0)
+	check(t, e.do("GET", "/annotations", nil).Code, 400)
 }

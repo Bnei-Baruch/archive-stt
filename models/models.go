@@ -271,3 +271,52 @@ type DocumentSegmentation struct {
 	Source  string `json:"source"`
 	Created string `json:"created"`
 }
+
+// AnnotationText is an annotation's title and description in one language
+type AnnotationText struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+}
+
+// Annotation is something tied to a span of the lesson's media: a clip, a drawing, a slide, a link, a note (Kind);
+// the kind's own fields are in Data. Start / End: seconds of FileUID (End = Start: a moment).
+type Annotation struct {
+	ID          int64                     `json:"id"`
+	CuUID       string                    `json:"cu_uid"`
+	Kind        string                    `json:"kind"`
+	FileUID     string                    `json:"file_uid"`
+	Start       float64                   `json:"start"`
+	End         float64                   `json:"end"`
+	Source      string                    `json:"source"` // auto | human
+	Status      string                    `json:"status"` // suggested | accepted | rejected | deleted | lost
+	NeedsReview bool                      `json:"needs_review"`
+	Origin      *string                   `json:"origin"` // what an automatic one was made from, e.g. mdb:<clip uid>
+	Rev         int                       `json:"rev"`
+	Author      *string                   `json:"author"`
+	Created     string                    `json:"created"`
+	Updated     string                    `json:"updated"`
+	Data        map[string]interface{}    `json:"data"`
+	Texts       map[string]AnnotationText `json:"texts"` // by language
+}
+
+// AnnotationRev is one state of an annotation
+type AnnotationRev struct {
+	Rev         int                    `json:"rev"`
+	Source      string                 `json:"source"`
+	FileUID     string                 `json:"file_uid"`
+	Start       float64                `json:"start"`
+	End         float64                `json:"end"`
+	Status      string                 `json:"status"`
+	NeedsReview bool                   `json:"needs_review"`
+	Data        map[string]interface{} `json:"data"`
+	Author      *string                `json:"author"`
+	Created     string                 `json:"created"`
+}
+
+// AnnotationFilter picks a lesson's annotations: by kind and status ("" / nil: any), overlapping [From, To]
+// (To < 0: to the end)
+type AnnotationFilter struct {
+	Kind     string
+	Statuses []string
+	From, To float64
+}

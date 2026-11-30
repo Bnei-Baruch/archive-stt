@@ -22,6 +22,14 @@
 //	                                               paragraph, chapter}], the best first; public
 //	GET  /cus/{uid}/runs                           the lesson's runs, newest first, public
 //	GET  /cus/{uid}/runs/latest | /runs/{id}       one run, public
+//	GET  /cus/{uid}/annotations?kind=&status=&from=&to=
+//	                                               the lesson's annotations (clips, ...) with their texts, by time;
+//	                                               public: accepted only, other statuses with a key / from this host
+//	GET  /annotations?origin=&kind=&status=&from=&to=
+//	                                               the annotations made from origin in every lesson (a clip:
+//	                                               mdb:<its unit uid> -> where it is); the rest as above
+//	GET  /annotations/{id}                         one annotation; not accepted: 404 but with a key / from this host
+//	GET  /annotations/{id}/revisions               every state it had
 //	GET  /health
 package api
 
@@ -42,5 +50,9 @@ func Handler(h *Handlers) http.Handler {
 	mux.HandleFunc("GET /cus/{uid}/find", h.GetFind)
 	mux.HandleFunc("GET /cus/{uid}/runs", h.GetRuns)
 	mux.HandleFunc("GET /cus/{uid}/runs/{id}", h.GetRun)
+	mux.HandleFunc("GET /cus/{uid}/annotations", h.GetAnnotations)
+	mux.HandleFunc("GET /annotations", h.GetAnnotationsOf)
+	mux.HandleFunc("GET /annotations/{id}", h.GetAnnotation)
+	mux.HandleFunc("GET /annotations/{id}/revisions", h.GetAnnotationRevisions)
 	return recoverAndLog(cors(mux))
 }

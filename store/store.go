@@ -1,7 +1,8 @@
 // Package store: everything archive-stt keeps, under the data dir, never expired:
 //
-//	archive-stt.db                    SQLite: runs (run), their diarization (diarization) and the lesson's
-//	                                  segmentation revisions (segmentation)
+//	archive-stt.db                    SQLite: runs (run), their diarization (diarization), the lesson's
+//	                                  segmentation revisions (segmentation) and annotations (annotation,
+//	                                  annotation_rev, annotation_text: annotation.go)
 //	words/{file_uid}/{run_id}.json    the media file's words with their times ({"words": [{word, start, end}]}):
 //	                                  the immutable layer. The same file may be transcribed again by another
 //	                                  model -- a new run_id next to the old one.

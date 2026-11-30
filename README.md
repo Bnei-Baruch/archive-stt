@@ -99,6 +99,9 @@ ai-trns (ai-tools :8766, GPU)          MDB (Postgres, только чтение)
 | `GET` | `/cus/{uid}/find?q=&lang=&limit=10` | где в уроке звучит фраза: `results` `[{start, end, score, source, context, p?, w?, paragraph, chapter}]`, лучшие первыми (`score` — доля слов фразы, 1 — точно). Ищет в транскрипте, не нашлось или его нет — в распознанных словах (нечётко: ошибки STT). Публично; `404` — нет разметки |
 | `GET` | `/cus?lang=` | content units (уроки, клипы и др.), у текущей ревизии которых нет транскрипта (текст — распознанные слова): `[{uid, language}]`; без `lang` — все языки. Для индексатора поиска (archive-backend). Публично |
 | `GET` | `/cus/{uid}/content?lang=` | распознанные слова урока простым текстом (`text/plain`): абзацы текущей ревизии через пустую строку, как текст абзацев в `/markup` без транскрипта. archive-backend кладёт его в `content` документа урока, если у урока нет транскрипта на этом языке. Публично; `404` — нет разметки |
+| `GET` | `/cus/{uid}/annotations?kind=&status=&from=&to=` | аннотации урока (клипы и др.) с текстами по языкам, по времени: `[{id, kind, file_uid, start, end, source, status, needs_review, origin, rev, data, texts: {lang: {title, description}}}]`. Публично — только `accepted`; `status` (через запятую или `all`) иначе — с ключом / с этого хоста (`403`). `from`/`to` — пересекающие промежуток |
+| `GET` | `/annotations?origin=&kind=&status=&from=&to=` | аннотации, сделанные из `origin`, во всех уроках: клип `mdb:<uid юнита>` → где он; остальное — как выше |
+| `GET` | `/annotations/{id}`, `/annotations/{id}/revisions` | одна аннотация; история её состояний. Не `accepted` — `404`, кроме как с ключом / с этого хоста |
 | `GET` | `/cus/{uid}/runs` | запуски урока, новые первыми |
 | `GET` | `/cus/{uid}/runs/latest`, `/cus/{uid}/runs/{id}` | запуск: `kind`, `file_uid`, `words_source`, `status` `pending` (`stage`: `words` → `speakers`) → `ready` / `failed` (`error`), задачи ai-trns |
 | `GET` | `/health` | |

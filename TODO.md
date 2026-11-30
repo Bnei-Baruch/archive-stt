@@ -344,7 +344,23 @@ archive-stt:
 ### Этап 3 — автоматические аннотации и операции
 
 archive-stt:
-- [ ] Таблицы `annotation`, `annotation_rev`, `annotation_text`; `GET /cus/{uid}/annotations`, `GET /annotations/{id}`.
+- [x] Таблицы `annotation`, `annotation_rev`, `annotation_text`; `GET /cus/{uid}/annotations`, `GET /annotations/{id}`
+      (`/revisions`). Публично — только `accepted`, остальное — с ключом / с хоста (до Keycloak). Автоаннотация
+      знает, из чего сделана (`origin`, уникально в уроке и виде): найдена снова — та же, новая ревизия, пока она
+      `suggested` и человек её не трогал (`PutAuto`). `lang` в списке пока нет: отдаются тексты на всех языках.
+      Не задеплоено.
+      **Клип, у которого есть юнит MDB**: `origin` = `mdb:<cu uid клипа>` (юнит, не файл: файлов у клипа несколько,
+      при замене у файла новый uid). Название, описание, переводы — у юнита в MDB, kmedia берёт их по uid;
+      в `annotation_text` не копируем (`annotation_text` — для аннотаций без юнита MDB: ручные клипы, рисунки,
+      заметки). `data` — только как нашли: `clip_file_uid` (какой файл клипа сравнивали: заменили — искать
+      заново), `method`, `score`, `tail_score`, `fine`, `derivation`, `locate_job`.
+      Где клип: `GET /annotations?origin=mdb:<cu uid клипа>` — во всех уроках (индекс `(origin, kind, cu_uid)`,
+      не уникальный: человек может разбить смонтированный клип на куски с тем же `origin`; тогда автопрогон его
+      не трогает); клипы урока — `GET /cus/{uid}/annotations?kind=clip`
+      (индекс `(cu_uid, kind, start_s)`, уже по времени).
+      Решено (2026-11-30): смонтированный клип (низкий `tail_score`) — одна аннотация на весь участок,
+      `needs_review`; клип из нескольких уроков — аннотация на каждый урок, где нашёлся (тот же `origin`);
+      `annotation_link` — на этапе 4 (связь с клипом MDB даёт `origin`).
 - [ ] Автокандидаты клипов (например, из глав `qa` и `reading`), `status=suggested`.
 - [ ] Keycloak: проверка токена (JWKS), роль `archive-stt-admin`.
 - [ ] Принять / отклонить кандидата (`PATCH /annotations/{id}`, только `admin`); публично — только принятые.
