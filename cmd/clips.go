@@ -1,14 +1,9 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
-	"net/http"
 	"os"
-	"os/exec"
-	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -20,9 +15,10 @@ import (
 )
 
 var clipsFlags struct {
-	types, ssh, url, found, notFound string
-	single, again, dryRun, noSSH     bool
-	parallel, port, limit            int
+	types, found, notFound string
+	single, again, dryRun  bool
+	parallel, limit        int
+	server                 serverFlags
 }
 
 var clipsCmd = &cobra.Command{
@@ -63,10 +59,7 @@ func init() {
 	f.BoolVar(&clipsFlags.dryRun, "dry-run", false, "only show which files would be compared")
 	f.StringVar(&clipsFlags.found, "found", "clips-found.txt", "the clips found: appended")
 	f.StringVar(&clipsFlags.notFound, "not-found", "clips-not-found.txt", "the clips not found and why")
-	f.StringVar(&clipsFlags.ssh, "ssh", "", "the server for the tunnel, user@host (default: markup.ssh)")
-	f.IntVar(&clipsFlags.port, "port", 8772, "the local end of the tunnel")
-	f.BoolVar(&clipsFlags.noSSH, "no-ssh", false, "no tunnel: call --url directly")
-	f.StringVar(&clipsFlags.url, "url", "", "the service (default: the tunnel, http://127.0.0.1:PORT)")
+	clipsFlags.server.add(f, 8772)
 }
 
 func clipsFn(cmd *cobra.Command, args []string) {
@@ -82,14 +75,8 @@ func clipsFn(cmd *cobra.Command, args []string) {
 		fatal("%v", err)
 	}
 
-	client := &http.Client{Timeout: 60 * time.Second}
-	base := strings.TrimRight(fl.url, "/")
-	if base == "" {
-		base = fmt.Sprintf("http://127.0.0.1:%d", fl.port)
-	}
-	r := &clips.Runner{Base: base, HTTP: client,
-		Kmedia: kmedia.New(viper.GetString("kmedia.url"), viper.GetString("kmedia.cdn-url"),
-			viper.GetDuration("kmedia.timeout")),
+	r := &clips.Runner{Kmedia: kmedia.New(viper.GetString("kmedia.url"), viper.GetString("kmedia.cdn-url"),
+		viper.GetDuration("kmedia.timeout")),
 		Decode: audiomatch.Decode, Parallel: fl.parallel, Again: fl.again, DryRun: fl.dryRun,
 		FoundPath: fl.found, NotFoundPath: fl.notFound, Out: os.Stdout}
 	todo, err := r.Prepare(pairs)
@@ -118,47 +105,13 @@ func clipsFn(cmd *cobra.Command, args []string) {
 		return
 	}
 
-	var tunnel *exec.Cmd
-	switch {
-	case fl.dryRun && !fl.noSSH:
-		r.Base = publicURL // a dry run only reads: the public proxy will do
-	case !fl.noSSH:
-		server := fl.ssh
-		if server == "" {
-			server = viper.GetString("markup.ssh")
-		}
-		if server == "" {
-			fatal("the server for the tunnel: --ssh user@host, markup.ssh in config.toml or ARCHIVE_STT_MARKUP_SSH " +
-				"(or --no-ssh --url ...)")
-		}
-		tunnel = openTunnel(server, fl.port, base, client)
-	}
-	exit := func(code int) {
-		if tunnel != nil {
-			tunnel.Process.Kill()
-		}
-		os.Exit(code)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	stop := make(chan struct{})
-	r.Stop = stop
-	signals := make(chan os.Signal, 2)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		<-signals
-		fmt.Println("stopping: this lesson's clips are finished (Ctrl+C again: leave now)")
-		close(stop)
-		<-signals
-		cancel()
-		exit(130)
-	}()
-
-	runErr := r.Run(ctx, todo)
+	ss := startSession(&fl.server, fl.dryRun, "this lesson's clips are finished")
+	r.Base, r.HTTP, r.Stop = ss.Base, ss.HTTP, ss.Stop
+	runErr := r.Run(ss.Ctx, todo)
 	r.Summary()
 	if runErr != nil {
 		fmt.Fprintln(os.Stderr, runErr)
-		exit(2)
+		ss.Exit(2)
 	}
-	exit(0)
+	ss.Exit(0)
 }

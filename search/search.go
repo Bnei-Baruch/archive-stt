@@ -353,3 +353,73 @@ func (c *Cache) Get(key string, build func() (*Index, error)) (*Index, error) {
 	}
 	return ix, nil
 }
+
+const (
+	// AnchorSize: words of a piece of a text Anchored looks for
+	AnchorSize = 6
+	// AnchorPlaces: places of a piece taken at most (exact in order, fuzzy the best first)
+	AnchorPlaces = 10
+	// AnchorSlack: words a chain's next piece may be further than the text between them
+	AnchorSlack = 40
+)
+
+// Anchored is where a text edited after it was said is (an excerpt written down from a lesson, its start and end
+// rephrased): its pieces of AnchorSize words (a rest shorter than half of it: with the last) are looked for, each at a few places,
+// and the longest chain of them in the text's order is the place -- each piece after the one before, and not further
+// from it than twice the text between them and AnchorSlack. from, to: the chain's first and last word; matched:
+// the words of the pieces in the chain; pieces: the text's pieces. from < 0: no piece found.
+func (ix *Index) Anchored(q []string) (from, to, matched, pieces int) {
+	type hit struct {
+		k int // the piece
+		Match
+	}
+	var hits []hit
+	for k := 0; k*AnchorSize < len(q); k++ {
+		end := min(len(q), (k+1)*AnchorSize)
+		if len(q)-end < (AnchorSize+1)/2 { // a short rest: with this piece
+			end = len(q)
+		}
+		piece := q[k*AnchorSize : end]
+		pieces++
+		places, _ := ix.find(piece)
+		for _, m := range places[:min(len(places), AnchorPlaces)] {
+			hits = append(hits, hit{k, m})
+		}
+		if end == len(q) {
+			break
+		}
+	}
+	if len(hits) == 0 {
+		return -1, -1, 0, pieces
+	}
+	sort.Slice(hits, func(a, b int) bool { return hits[a].From < hits[b].From })
+	score := make([]int, len(hits)) // the chain's words ending with the hit
+	prev := make([]int, len(hits))
+	best := 0
+	for i, h := range hits {
+		score[i], prev[i] = h.Matched, -1
+		for j := 0; j < i; j++ {
+			g := hits[j]
+			if g.k >= h.k || g.To >= h.From {
+				continue
+			}
+			if h.From-g.To > 2*(h.k-g.k)*AnchorSize+AnchorSlack {
+				continue
+			}
+			if s := score[j] + h.Matched; s > score[i] {
+				score[i], prev[i] = s, j
+			}
+		}
+		if score[i] > score[best] {
+			best = i
+		}
+	}
+	first := best
+	for prev[first] >= 0 {
+		first = prev[first]
+	}
+	return hits[first].From, hits[best].To, score[best], pieces
+}
+
+// Word is the i-th word, normalized
+func (ix *Index) Word(i int) string { return ix.words[i] }

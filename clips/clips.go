@@ -10,7 +10,6 @@ package clips
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,7 +17,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -112,9 +110,6 @@ func ReadPairs(path string, stdin io.Reader, types []string, single bool) ([]Pai
 	return out, nil
 }
 
-// ErrNoMarkup: the unit has no markup (in that language)
-var ErrNoMarkup = errors.New("no markup")
-
 type Runner struct {
 	Base     string // archive-stt (the tunnel, or the service itself)
 	HTTP     *http.Client
@@ -128,173 +123,36 @@ type Runner struct {
 	Out                     io.Writer
 	Stop                    <-chan struct{} // no next lesson; the clips of this one are finished
 
-	mu       sync.Mutex
-	found    map[string]bool
-	notFound map[string]string
-	total    int
-	done     int
-	Found    int
-	NotFound int
-	Errors   int
-	Skipped  int
+	Lists // the lists, the log, the counts
 }
 
-func key(clip, lesson string) string {
-	return clip + "\t" + lesson
-}
-
-func (r *Runner) logf(format string, a ...interface{}) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	fmt.Fprintf(r.Out, "%s %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, a...))
-}
-
-// readPairs is clip<TAB>lesson -> the rest of the line, from a list; empty if there is none
-func readPairs(path string) (map[string]string, error) {
-	out := map[string]string{}
-	f, err := os.Open(path)
-	if os.IsNotExist(err) {
-		return out, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		parts := strings.SplitN(sc.Text(), "\t", 3)
-		if len(parts) < 2 || strings.HasPrefix(parts[0], "#") {
-			continue
-		}
-		rest := ""
-		if len(parts) == 3 {
-			rest = parts[2]
-		}
-		out[key(strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]))] = rest
-	}
-	return out, sc.Err()
-}
+const agent = "archive-stt-clips"
 
 // Prepare reads the lists and leaves out the pairs done: found, or not found for a reason other than an error
 // (unless Again)
 func (r *Runner) Prepare(pairs []Pair) ([]Pair, error) {
-	found, err := readPairs(r.FoundPath)
-	if err != nil {
+	if err := r.Load(r.FoundPath, r.NotFoundPath, r.Out, r.DryRun); err != nil {
 		return nil, err
-	}
-	r.notFound, err = readPairs(r.NotFoundPath)
-	if err != nil {
-		return nil, err
-	}
-	r.found = map[string]bool{}
-	for k := range found {
-		r.found[k] = true
 	}
 	var todo []Pair
 	for _, p := range pairs {
-		k := key(p.Clip, p.Source)
-		reason, notFound := r.notFound[k]
-		if !r.Again && (r.found[k] || notFound && !strings.HasPrefix(reason, ReasonError)) {
-			r.Skipped++
-			continue
+		if !r.Skip(Key(p.Clip, p.Source), r.Again) {
+			todo = append(todo, p)
 		}
-		todo = append(todo, p)
 	}
 	return todo, nil
 }
 
-func (r *Runner) saveNotFound() error {
-	keys := make([]string, 0, len(r.notFound))
-	for k := range r.notFound {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var b strings.Builder
-	for _, k := range keys {
-		fmt.Fprintf(&b, "%s\t%s\n", k, r.notFound[k])
-	}
-	if err := os.WriteFile(r.NotFoundPath+".tmp", []byte(b.String()), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(r.NotFoundPath+".tmp", r.NotFoundPath)
-}
-
-func (r *Runner) progress() string {
-	return fmt.Sprintf("[%d/%d]", r.done, r.total)
-}
-
 func (r *Runner) markFound(p Pair, line string, took time.Duration) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.done++
-	r.Found++
-	k := key(p.Clip, p.Source)
-	fmt.Fprintf(r.Out, "%s %s in %s: %s (%.0fs) %s\n", time.Now().Format("15:04:05"), p.Clip, p.Source, line,
-		took.Seconds(), r.progress())
-	if r.DryRun {
-		return nil
-	}
-	if !r.found[k] {
-		r.found[k] = true
-		f, err := os.OpenFile(r.FoundPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintf(f, "%s\t%s\n", k, line)
-		f.Close()
-		if err != nil {
-			return err
-		}
-	}
-	if _, was := r.notFound[k]; was {
-		delete(r.notFound, k)
-		return r.saveNotFound()
-	}
-	return nil
+	return r.MarkFound(Key(p.Clip, p.Source), p.Clip+" in "+p.Source, line, took)
 }
 
 func (r *Runner) markNotFound(p Pair, reason string, took time.Duration) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.done++
-	if strings.HasPrefix(reason, ReasonError) {
-		r.Errors++
-	} else {
-		r.NotFound++
-	}
-	reason = strings.Join(strings.Fields(reason), " ")
-	fmt.Fprintf(r.Out, "%s %s in %s: NOT FOUND -- %s (%.0fs) %s\n", time.Now().Format("15:04:05"), p.Clip, p.Source,
-		reason, took.Seconds(), r.progress())
-	if r.DryRun {
-		return nil
-	}
-	r.notFound[key(p.Clip, p.Source)] = reason
-	return r.saveNotFound()
+	return r.MarkNotFound(Key(p.Clip, p.Source), p.Clip+" in "+p.Source, reason, took)
 }
 
-// get GETs the archive-stt path into out (if not nil): ErrNoMarkup on 404
 func (r *Runner) get(path string, out interface{}) error {
-	req, err := http.NewRequest(http.MethodGet, r.Base+path, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", "archive-stt-clips")
-	res, err := r.HTTP.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode == http.StatusNotFound {
-		return ErrNoMarkup
-	}
-	if res.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(io.LimitReader(res.Body, 500))
-		return fmt.Errorf("GET %s: %d %s", path, res.StatusCode, strings.TrimSpace(string(b)))
-	}
-	if out == nil {
-		return nil
-	}
-	return json.NewDecoder(res.Body).Decode(out)
+	return Get(r.HTTP, r.Base, agent, path, out)
 }
 
 // unitFile is the file of the unit's sound: its markup's (marked true), else as markup would take it
@@ -432,11 +290,11 @@ type lesson struct {
 // them); an error only if a list cannot be written
 func (r *Runner) Run(ctx context.Context, pairs []Pair) error {
 	parallel := max(1, r.Parallel)
-	r.total = len(pairs)
+	r.SetTotal(len(pairs))
 	for i := 0; i < len(pairs); {
 		select {
 		case <-r.Stop:
-			r.logf("stopped: %d pairs not done", len(pairs)-i)
+			r.Logf("stopped: %d pairs not done", len(pairs)-i)
 			return nil
 		default:
 		}
@@ -475,7 +333,7 @@ func (r *Runner) runLesson(ctx context.Context, pairs []Pair, parallel int) erro
 	if l.marked {
 		marked = "markup"
 	}
-	r.logf("lesson %s (%s): file %s (%s), %d clips", l.uid, pairs[0].SourceType, l.file, marked, len(pairs))
+	r.Logf("lesson %s (%s): file %s (%s), %d clips", l.uid, pairs[0].SourceType, l.file, marked, len(pairs))
 	if !r.DryRun {
 		if l.pcm, err = r.Decode(ctx, r.Kmedia.AudioURL(l.file)); err != nil {
 			return all(ReasonError + ": lesson: " + err.Error())
@@ -568,54 +426,6 @@ func (r *Runner) runClip(ctx context.Context, l *lesson, p Pair) error {
 	return r.markFound(p, line, time.Since(t0))
 }
 
-// put writes the annotation (PUT /cus/{lesson}/annotations/auto); the result: created, updated, unchanged, kept.
-// The network failing (a tunnel, a restart) is tried again a few times.
 func (r *Runner) put(lesson string, a *models.Annotation) (string, error) {
-	body, err := json.Marshal(a)
-	if err != nil {
-		return "", err
-	}
-	var last error
-	for try := 0; try < 4; try++ {
-		if try > 0 {
-			time.Sleep(time.Duration(try*10) * time.Second)
-		}
-		req, err := http.NewRequest(http.MethodPut, r.Base+"/cus/"+lesson+"/annotations/auto", strings.NewReader(string(body)))
-		if err != nil {
-			return "", err
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("User-Agent", "archive-stt-clips")
-		res, err := r.HTTP.Do(req)
-		if err != nil {
-			last = err
-			continue
-		}
-		b, _ := io.ReadAll(res.Body)
-		res.Body.Close()
-		if res.StatusCode >= 500 {
-			last = fmt.Errorf("%d %s", res.StatusCode, strings.TrimSpace(string(b)))
-			continue
-		}
-		if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusCreated {
-			return "", fmt.Errorf("%d %s", res.StatusCode, strings.TrimSpace(string(b)))
-		}
-		var out struct {
-			Result string `json:"result"`
-		}
-		if err := json.Unmarshal(b, &out); err != nil {
-			return "", err
-		}
-		return out.Result, nil
-	}
-	return "", last
-}
-
-// Summary prints what this pass did
-func (r *Runner) Summary() {
-	r.logf("done: %d found, %d not found, %d errors (tried again by the next pass), %d skipped (in the lists)",
-		r.Found, r.NotFound, r.Errors, r.Skipped)
-	if !r.DryRun {
-		fmt.Fprintf(r.Out, "lists: %d in %s, %d in %s\n", len(r.found), r.FoundPath, len(r.notFound), r.NotFoundPath)
-	}
+	return PutAuto(r.HTTP, r.Base, agent, lesson, a)
 }

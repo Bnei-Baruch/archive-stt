@@ -121,3 +121,35 @@ func TestHeardWords(t *testing.T) {
 	ms, how := h.Find(Words("שלום עולם"))
 	eq(t, []interface{}{ms, how}, []interface{}{[]Match{{0, 1, 2}}, Exact})
 }
+
+func words(s string) []string { return strings.Fields(s) }
+
+func TestAnchoredFindsAnEditedText(t *testing.T) {
+	said := "פתיחה של השיעור ועוד מילים שאינן שייכות לכאן בכלל " +
+		"אני פונה לבורא אחרי שאני רואה שבשום מעשים שלי אני לא יכול להנות לעצמי ולכן אני בוחר דרך חדשה " +
+		"ומתחיל להשפיע אבל הכוונה שלו היא עדיין לקבל תענוגים וזה נקרא שלא לשמה הקרובה ללשמה " +
+		"סוף השיעור ועוד דברים אחרים לגמרי שלא נאמרו בקטע"
+	ix := NewIndex(alignment(said))
+	// the start and the end rephrased, a word changed and one dropped in the middle
+	text := words("למה להשפיע למלך כי אין לי ברירה אני פונה לבורא אחרי שאני רואה שבשום מעשים שלי אני לא יכול " +
+		"ליהנות לעצמי ולכן בוחר דרך חדשה ומתחיל להשפיע אבל הכוונה שלו היא עדיין לקבל תענוגים זה מה שנקרא")
+	from, to, matched, pieces := ix.Anchored(text)
+	all := Words(said)
+	start := len(Words("פתיחה של השיעור ועוד מילים שאינן שייכות לכאן בכלל"))
+	if from < start || from > start+2 || to < start+20 || to > start+36 || matched < 18 || pieces != 6 { // 38 words: 6 pieces, the rest of 2 with the last
+		t.Fatalf("%d-%d (%s ... %s) %d of %d pieces", from, to, all[from], all[to], matched, pieces)
+	}
+	// not there
+	if from, _, _, _ := ix.Anchored(words("דבר אחר לגמרי שאין לו שום קשר לשיעור הזה בכלל ובכלל לא")); from >= 0 {
+		t.Fatal(from)
+	}
+}
+
+func TestAnchoredTakesTheChainNotAStrayPiece(t *testing.T) {
+	// the excerpt's first piece is also said far before; the chain is where the rest is
+	said := "אחד שתיים שלוש ארבע חמש שש " + strings.Repeat("מילוי ", 200) +
+		"אחד שתיים שלוש ארבע חמש שש שבע שמונה תשע עשר אחת עשרה שתים עשרה שלוש עשרה ארבע עשרה"
+	ix := NewIndex(alignment(said))
+	from, to, matched, _ := ix.Anchored(words("אחד שתיים שלוש ארבע חמש שש שבע שמונה תשע עשר אחת עשרה שתים עשרה"))
+	eq(t, []int{from, to, matched}, []int{206, 219, 14})
+}
