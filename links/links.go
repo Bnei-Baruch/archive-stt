@@ -42,7 +42,7 @@ const (
 
 // Source is where a link was found
 type Source struct {
-	Chat    string `json:"chat,omitempty"`    // telegram:<chat id>
+	Chat    string `json:"-"`                 // telegram:<chat id>: in the list only, not in the annotation
 	Message int    `json:"message,omitempty"` // the message's id in the chat
 	Date    string `json:"date,omitempty"`    // the message's, YYYY-MM-DD
 	Label   string `json:"-"`                 // the text before the link (e.g. "קטע 3"): in the list only
@@ -452,6 +452,11 @@ func (r *Runner) runLink(l Link, f clips.File, t0 time.Time) error {
 		end = f.DurationS
 	}
 	data := map[string]interface{}{"method": "link", "url": l.URL, "sources": l.Sources}
+	for _, s := range l.Sources {
+		if strings.HasPrefix(s.Chat, "telegram:") {
+			data["source"] = "telegram"
+		}
+	}
 	if l.Fixed {
 		data["url_fixed"] = true // its time written loosely: read as ParseTime does
 	}
