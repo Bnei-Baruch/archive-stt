@@ -157,19 +157,33 @@ func (r *Runner) get(path string, out interface{}) error {
 
 // unitFile is the file of the unit's sound: its markup's (marked true), else as markup would take it
 func (r *Runner) unitFile(uid string) (string, bool, error) {
+	f, err := UnitFile(r.HTTP, r.Base, agent, r.Kmedia, uid)
+	return f.UID, f.Marked, err
+}
+
+// File is a unit's file of its sound
+type File struct {
+	UID       string
+	Marked    bool    // its markup's; else as markup would take it
+	DurationS float64 // 0 -- unknown
+}
+
+// UnitFile is the file of the unit's sound: its markup's, else as markup would take it (kmedia.MediaFile in its
+// original language); no file -- UID empty; kmedia has no such unit -- kmedia.ErrNotFound
+func UnitFile(c *http.Client, base, agent string, k *kmedia.Client, uid string) (File, error) {
 	var doc struct {
 		Media models.Media `json:"media"`
 	}
-	err := r.get("/cus/"+uid+"/markup", &doc)
+	err := Get(c, base, agent, "/cus/"+uid+"/markup", &doc)
 	if err == nil && doc.Media.FileUID != "" {
-		return doc.Media.FileUID, true, nil
+		return File{UID: doc.Media.FileUID, Marked: true, DurationS: doc.Media.DurationS}, nil
 	}
 	if err != nil && !errors.Is(err, ErrNoMarkup) {
-		return "", false, err
+		return File{}, err
 	}
-	u, err := r.Kmedia.FetchUnit(uid)
+	u, err := k.FetchUnit(uid)
 	if err != nil {
-		return "", false, fmt.Errorf("kmedia %s: %w", uid, err)
+		return File{}, fmt.Errorf("kmedia %s: %w", uid, err)
 	}
 	lang := u.OriginalLanguage
 	if lang == "" {
@@ -177,9 +191,13 @@ func (r *Runner) unitFile(uid string) (string, bool, error) {
 	}
 	f := kmedia.MediaFile(u, lang)
 	if f == nil {
-		return "", false, nil
+		return File{DurationS: u.Duration}, nil
 	}
-	return f.ID, false, nil
+	d := f.Duration
+	if d == 0 {
+		d = u.Duration
+	}
+	return File{UID: f.ID, DurationS: d}, nil
 }
 
 // words are the unit's words in [from, to) (by the text of its current markup), normalized
