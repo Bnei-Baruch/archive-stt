@@ -20,11 +20,12 @@ ap = argparse.ArgumentParser()
 ap.add_argument("lesson")
 ap.add_argument("--step", type=float, default=10)
 ap.add_argument("--side", type=int, default=640)
-ap.add_argument("--thr", type=int, default=40, help="inliers: the board is in the frame")
+ap.add_argument("--thr", type=int, default=25, help="inliers: the board is in the frame")
 ap.add_argument("--min-rec", type=float, default=0.0, help="strokes of a stage seen in the frame: the board is there")
 ap.add_argument("--contain", type=float, default=0.85)
 ap.add_argument("--gap", type=float, default=300, help="s: a board shown again after this (another between) -> new")
 ap.add_argument("--tail", type=float, default=30)
+ap.add_argument("--debug", type=float, nargs=2, help="print what look() sees between these times (s)")
 ap.add_argument("--min-show", type=float, default=3, help="s: shorter showings dropped (transitions)")
 args = ap.parse_args()
 L, dev = args.lesson, "cuda"
@@ -32,9 +33,14 @@ T0 = time.time()
 video = os.path.join(L, "video.mp4")
 dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", video],
                            capture_output=True, text=True).stdout)
-pics = sorted(p for p in glob.glob(os.path.join(L, "pics", "*", "*")) if p.lower().endswith((".jpg", ".jpeg", ".png"))
-              and "_orig_" not in os.path.basename(p))
-names = [os.path.basename(p).rsplit("_", 1)[-1].rsplit(".", 1)[0] for p in pics]
+pics, _seen = [], set()
+for p in sorted((p for p in glob.glob(os.path.join(L, "pics", "*", "*")) if p.lower().endswith((".jpg", ".jpeg", ".png"))
+                 and "_orig_" not in os.path.basename(p)), key=os.path.basename):
+    if os.path.basename(p) not in _seen:  # the same picture in a zip and as a file of its own
+        _seen.add(os.path.basename(p))
+        pics.append(p)
+names = [("scan_" if "_scan_" in os.path.basename(p) else "") + os.path.basename(p).rsplit("_", 1)[-1].rsplit(".", 1)[0]
+         for p in pics]
 sp = SuperPoint(max_num_keypoints=2048).eval().to(dev)
 lg = LightGlue(features="superpoint").eval().to(dev)
 stats = {"frames": 0, "pairs": 0}
@@ -101,6 +107,8 @@ def on_ink(f, m):
 pf_all = [feats(im) for im in pim]
 pf = [on_ink(f, m) for f, m in zip(pf_all, pink)]
 print("keypoints on strokes:", [int(f["keypoints"].shape[1]) for f in pf])
+# inliers needed: --thr, less for a sparse picture (an early stage: a line and a word)
+need = [max(20, min(args.thr, round(0.25 * int(f["keypoints"].shape[1])))) for f in pf]
 
 # 1. boards
 boards = [[0]] if pics else []
@@ -157,9 +165,12 @@ def look(t):
         hk, nk = None, 0
         for j in {b[0], b[-1]}:  # the last stage holds every stroke; the first one matches the early frames
             h, n = homography(pf[j], f)
-            if n > nk:
+            if n >= need[j] and n > nk:
                 hk, nk = (h if j == b[-1] else h @ last_from_first[k]), n
-        if nk < args.thr:
+        if args.debug and args.debug[0] <= t <= args.debug[1]:
+            print(f"    look {t:.0f}s board {k}: inl {nk} (need {[need[j] for j in {b[0], b[-1]}]})"
+                  + (f", rec {stage_in(im, k, hk)}" if hk is not None else ""))
+        if hk is None:
             continue
         _, _, rec = stage_in(im, k, hk)
         if rec >= args.min_rec and rec > bf1:
