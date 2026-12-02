@@ -30,7 +30,7 @@ var linksCmd = &cobra.Command{
 accepted at once: a person chose the place. The time is on the file of the unit's markup, or the one markup would
 take if there is none yet (its audio and video are in sync).
 
-    archive-stt links --extract ChatExport_2026-12-02/result.json > links.txt    # the links, to choose from
+    archive-stt links --extract ChatExport/result.json > links.txt    # the links, to choose from
     archive-stt links --dry-run links.txt     # what would be written
     archive-stt links links.txt
 
