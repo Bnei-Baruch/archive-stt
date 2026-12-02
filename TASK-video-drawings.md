@@ -140,9 +140,15 @@ OpenCV; данные — `data/<cu>/`). Метод уточнён на проб�
 
 - [x] Проба методом (Python, на ai-tools, своё окружение): три урока выше — см. «Проба».
 - [x] Ещё уроки разных лет: 2005, 2008, 2013, 2016, 2019, 2021 — см. «Проба».
-- [ ] Сервис `ai_trns.drawings` в ai-trns: `/jobs`, тесты на маленьком видео; деплой на ai-tools (systemd).
-- [ ] archive-stt: запросы MDB (юниты с zip, видео), команда `drawings`, запись, списки.
-- [ ] Проба `--dry-run --limit 25`, потом весь батч (новые годы первыми).
+- [x] ~~Сервис в ai-trns~~ — решили держать в archive-stt (работа разовая): `drawings/find.py` (поиск на GPU, из
+  пробы; JSON в stdout) + пакет `drawings` и команда `archive-stt drawings` (скачивает видео и картинки в
+  `--work/<юнит>`, зовёт `find.py`, проверяет шкалу, пишет `PUT .../annotations/auto`, списки). Юниты —
+  `scripts/drawings-units.sql` (LESSON_PART, VIRTUAL_LESSON, LECTURE, WOMEN_LESSON, FULL_LESSON с картинками и
+  `_o_` mp4; 6195, новые первыми); `_orig_` не смотрим.
+- [x] Проба на одном уроке (kMZd5v1v): 1 аннотация, accepted, 134 с.
+- [ ] Весь батч (2026-12-02, ai-tools): tmux `drawings`, `/home/archive-stt/drawings` (отдельный бинарник, сервис
+  не трогали), лог `drawings.log`, списки `drawings-found.txt` / `drawings-failed.txt`; python —
+  `/home/archive-stt/probe/drawings/env`.
 
 ## Открытые вопросы
 
