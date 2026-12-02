@@ -568,7 +568,9 @@ ai-trns:
 
 ### Потом / отдельно решить
 
-- [ ] Данные из видео (кадры, рисунки): какие и как извлекать.
+- [ ] Данные из видео (кадры, рисунки): какие и как извлекать. Рисунки урока по видео — в
+      [TASK-video-drawings.md](TASK-video-drawings.md): картинки zip урока → где доска на видео (GPU-сервис на stt)
+      → аннотация `kind=drawing` на доску.
 - [ ] Метки kmedia: переносить ли в archive-stt (см. открытые вопросы).
 - [ ] **Секреты деплоя — в организацию.** `AI_TOOLS_SSH_HOST`, `AI_TOOLS_SSH_JUMP_HOST`, `AI_TOOLS_SSH_KNOWN_HOSTS`,
       `AI_TOOLS_SSH_DEPLOY_KEY` (ключ `github-actions ai-tools deploy`, 2026-11-30) сейчас — секреты репо archive-stt
