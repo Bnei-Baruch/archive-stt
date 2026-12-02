@@ -38,8 +38,8 @@ The input: a Telegram export (Telegram Desktop: Export chat history, JSON; *.jso
 it (uid, start, end -- seconds, the link, the message's date, chat/message, the text before the link; a line
 deleted or commented out with # is not taken; start and end may be changed by hand), or a link per line. The same
 place linked again is one annotation with all its sources. Times written loosely are read: "44m42" -- 44m42s,
-"1h47" -- 1h47m, "46m6sI" -- 46m6s (data.url_fixed). Not written (--not-found): a link with no end (send), an end
-not after its start, past the file's end (by more than 5 s; less -- cut to it), a unit kmedia does not have or with
+"1h47" -- 1h47m, "46m6sI" -- 46m6s (data.url_fixed). A link with no end (send) -- to the file's end. Not written
+(--not-found): an end not after its start, past the file's end (by more than 5 s; less -- cut to it), a unit kmedia does not have or with
 no sound.
 
 Lists: --found (uid, start-end, file, start-end written, markup or not, sources, result) and --not-found (uid,

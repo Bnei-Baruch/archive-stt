@@ -431,9 +431,14 @@ func (r *Runner) runUnit(links []Link) error {
 
 func (r *Runner) runLink(l Link, f clips.File, t0 time.Time) error {
 	end := l.End
+	if end == 0 { // no send: to the end
+		if f.DurationS == 0 {
+			return r.MarkNotFound(l.Key(), l.URL, clips.ReasonNoMatch+": no end (send), the file's length unknown",
+				time.Since(t0))
+		}
+		end = f.DurationS
+	}
 	switch {
-	case end == 0:
-		return r.MarkNotFound(l.Key(), l.URL, clips.ReasonNoMatch+": the link has no end (send)", time.Since(t0))
 	case end <= l.Start:
 		return r.MarkNotFound(l.Key(), l.URL, fmt.Sprintf("%s: end %s not after start %s", clips.ReasonNoMatch,
 			sec(end), sec(l.Start)), time.Since(t0))
@@ -450,7 +455,9 @@ func (r *Runner) runLink(l Link, f clips.File, t0 time.Time) error {
 	if l.Fixed {
 		data["url_fixed"] = true // its time written loosely: read as ParseTime does
 	}
-	if end != l.End {
+	if l.End == 0 {
+		data["to_end"] = true // no send: to the file's end
+	} else if end != l.End {
 		data["link_end"] = l.End
 	}
 	origin := l.Origin()
