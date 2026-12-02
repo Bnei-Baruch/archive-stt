@@ -146,9 +146,22 @@ OpenCV; данные — `data/<cu>/`). Метод уточнён на проб�
   `scripts/drawings-units.sql` (LESSON_PART, VIRTUAL_LESSON, LECTURE, WOMEN_LESSON, FULL_LESSON с картинками и
   `_o_` mp4; 6195, новые первыми); `_orig_` не смотрим.
 - [x] Проба на одном уроке (kMZd5v1v): 1 аннотация, accepted, 134 с.
-- [ ] Весь батч (2026-12-02, ai-tools): tmux `drawings`, `/home/archive-stt/drawings` (отдельный бинарник, сервис
-  не трогали), лог `drawings.log`, списки `drawings-found.txt` / `drawings-failed.txt`; python —
-  `/home/archive-stt/probe/drawings/env`.
+- [ ] Весь батч — идёт на ai-tools с 2026-12-02 18:17 UTC (на сервере; Mac не нужен):
+  - tmux `drawings`, папка `/home/archive-stt/drawings`: свой бинарник (424369c; сервис archive-stt не
+    передеплоивали), `find.py`, `drawings-units.txt` (6195 уроков, 5503 ч видео, снимок MDB на 2026-12-02),
+    лог `drawings.log`, списки `drawings-found.txt` / `drawings-failed.txt`; python —
+    `/home/archive-stt/probe/drawings/env`;
+  - ~135 с на урок (~100 с поиск + ~35 с скачивание и загрузка моделей), GPU ~1 ГБ → ~10 дней одним процессом;
+  - первые 12 уроков (2026-09..11): все картинки найдены, 1 suggested;
+  - перезапуск (после перезагрузки сервера; сделанные пропускаются по спискам, ошибки — заново):
+
+    ```
+    cd /home/archive-stt/drawings && tmux new-session -d -s drawings "./archive-stt drawings --no-ssh \
+      --url http://127.0.0.1:8770 --python /home/archive-stt/probe/drawings/env/bin/python --script find.py \
+      drawings-units.txt 2>&1 | tee -a drawings.log"
+    ```
+  - прогресс: `ssh ai-tools tail /home/archive-stt/drawings/drawings.log`.
+- [ ] Ускорение, если нужно: второй процесс на вторую половину списка; скачивание следующего урока во время поиска.
 
 ## Открытые вопросы
 
