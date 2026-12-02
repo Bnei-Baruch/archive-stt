@@ -16,7 +16,7 @@ const (
 	AutoCreated   = "created"   // new
 	AutoUpdated   = "updated"   // replaced: a new revision
 	AutoUnchanged = "unchanged" // the same as it is
-	AutoKept      = "kept"      // a person has touched it (or it is no longer a suggestion): left as it is
+	AutoKept      = "kept"      // a person has touched it (or split it): left as it is
 )
 
 const annCols = "id, cu_uid, kind, file_uid, start_s, end_s, source, status, needs_review, origin, rev, author, " +
@@ -92,14 +92,25 @@ func sameTexts(a, b map[string]models.AnnotationText) bool {
 	return true
 }
 
-// PutAuto writes an automatic annotation (source auto, status suggested; a.Origin required): none of the same
-// lesson, kind and origin -> created; one -> replaced (a new revision) while it is a suggestion no person has
-// touched; else (touched, or split by a person into a few) kept. a gets the id, revision and times of what is stored.
+// AutoStatuses: what an automatic annotation may be written as: a suggestion, or accepted at once when the finding
+// is sure (a clip found by its sound, nothing to review)
+var AutoStatuses = map[string]bool{"suggested": true, "accepted": true}
+
+// PutAuto writes an automatic annotation (source auto; a.Status suggested -- the default -- or accepted; a.Origin
+// required): none of the same lesson, kind and origin -> created; one -> replaced (a new revision, its status too)
+// while no person has touched it; else (touched, or split by a person into a few) kept. a gets the id, revision
+// and times of what is stored.
 func (s *Store) PutAuto(a *models.Annotation) (string, error) {
 	if a.Origin == nil || *a.Origin == "" {
 		return "", fmt.Errorf("an automatic annotation needs its origin")
 	}
-	a.Source, a.Status = "auto", "suggested"
+	if a.Status == "" {
+		a.Status = "suggested"
+	}
+	if !AutoStatuses[a.Status] {
+		return "", fmt.Errorf("an automatic annotation is suggested or accepted, not %q", a.Status)
+	}
+	a.Source = "auto"
 	a.Start, a.End = ms(a.Start), ms(a.End)
 	data, err := dataJSON(a.Data)
 	if err != nil {
@@ -160,22 +171,22 @@ func (s *Store) PutAuto(a *models.Annotation) (string, error) {
 		Scan(&human); err != nil {
 		return "", err
 	}
-	if human > 0 || old.Source != "auto" || old.Status != "suggested" {
+	if human > 0 || old.Source != "auto" || !AutoStatuses[old.Status] {
 		return AutoKept, nil
 	}
 	if err := loadTexts(tx, old); err != nil {
 		return "", err
 	}
 	oldData, _ := dataJSON(old.Data)
-	if old.FileUID == a.FileUID && old.Start == a.Start && old.End == a.End && old.NeedsReview == a.NeedsReview &&
-		oldData == data && sameTexts(old.Texts, a.Texts) {
+	if old.FileUID == a.FileUID && old.Start == a.Start && old.End == a.End && old.Status == a.Status &&
+		old.NeedsReview == a.NeedsReview && oldData == data && sameTexts(old.Texts, a.Texts) {
 		a.Rev, a.Updated = old.Rev, old.Updated
 		return AutoUnchanged, nil
 	}
 	a.Rev = old.Rev + 1
-	if _, err := tx.Exec("UPDATE annotation SET file_uid = ?, start_s = ?, end_s = ?, needs_review = ?, rev = ?, "+
-		"author = ?, updated = ?, data = ? WHERE id = ?",
-		a.FileUID, a.Start, a.End, a.NeedsReview, a.Rev, a.Author, a.Updated, data, a.ID); err != nil {
+	if _, err := tx.Exec("UPDATE annotation SET file_uid = ?, start_s = ?, end_s = ?, status = ?, needs_review = ?, "+
+		"rev = ?, author = ?, updated = ?, data = ? WHERE id = ?",
+		a.FileUID, a.Start, a.End, a.Status, a.NeedsReview, a.Rev, a.Author, a.Updated, data, a.ID); err != nil {
 		return "", err
 	}
 	if err := addAnnotationRev(tx, a, data); err != nil {

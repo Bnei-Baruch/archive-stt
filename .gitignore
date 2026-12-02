@@ -8,3 +8,15 @@ local/
 markup-ok.txt
 markup-failed.txt
 .venv/
+clips-pairs.txt
+clips-found.txt
+clips-not-found.txt
+peimot-lessons.txt
+peimot-week.txt
+excerpts-found.txt
+excerpts-not-found.txt
+peimot-all.txt
+links.txt
+links-found.txt
+links-not-found.txt
+batch/ChatExport_*/

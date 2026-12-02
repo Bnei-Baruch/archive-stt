@@ -162,8 +162,8 @@ type AutoAnnotation struct {
 	Annotation *models.Annotation `json:"annotation"`
 }
 
-// PutAutoAnnotation: PUT /cus/{uid}/annotations/auto {kind, file_uid, start, end, origin, needs_review, data, texts}
-// -> an automatic annotation (source auto, status suggested) written: the lesson's one of that kind and origin is
+// PutAutoAnnotation: PUT /cus/{uid}/annotations/auto {kind, file_uid, start, end, origin, status, needs_review, data,
+// texts} -> an automatic annotation (source auto; status suggested -- the default -- or accepted when sure) written: the lesson's one of that kind and origin is
 // replaced while no person has touched it (store.PutAuto). With a key or from this host; 201 created, else 200.
 func (h *Handlers) PutAutoAnnotation(w http.ResponseWriter, r *http.Request) {
 	author, ok := h.mayStart(w, r)
@@ -190,6 +190,9 @@ func (h *Handlers) PutAutoAnnotation(w http.ResponseWriter, r *http.Request) {
 		return
 	case !kmedia.UIDRe.MatchString(a.FileUID):
 		fail(w, http.StatusBadRequest, "file_uid: the MDB file the time is on")
+		return
+	case a.Status != "" && !store.AutoStatuses[a.Status]:
+		fail(w, http.StatusBadRequest, "status: suggested (the default) or accepted (sure, nothing to review)")
 		return
 	case a.Start < 0 || a.End < a.Start || math.IsInf(a.End, 0) || math.IsNaN(a.Start) || math.IsNaN(a.End):
 		fail(w, http.StatusBadRequest, "start, end: seconds, start <= end")

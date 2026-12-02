@@ -27,12 +27,15 @@ type File struct {
 	MimeType   string  `json:"mimetype"`
 	InsertType string  `json:"insert_type"`
 	Duration   float64 `json:"duration"`
+	Size       int64   `json:"size"`
+	IsHLS      bool    `json:"is_hls"`
 }
 
 type Unit struct {
-	ID       string  `json:"id"`
-	Duration float64 `json:"duration"`
-	Files    []File  `json:"files"`
+	ID               string  `json:"id"`
+	Duration         float64 `json:"duration"`
+	OriginalLanguage string  `json:"original_language"`
+	Files            []File  `json:"files"`
 }
 
 type Client struct {
@@ -144,6 +147,21 @@ func LessonFiles(u *Unit, language string) (audio, transcript *File) {
 		transcript = &texts[0]
 	}
 	return
+}
+
+// MediaFile is the unit's sound in language: its audio as LessonFiles takes it, else the lightest video (not HLS:
+// one file to read), or nil
+func MediaFile(u *Unit, language string) *File {
+	if audio, _ := LessonFiles(u, language); audio != nil {
+		return audio
+	}
+	var video *File
+	for i, f := range u.Files {
+		if f.Language == language && f.Type == "video" && !f.IsHLS && (video == nil || f.Size < video.Size) {
+			video = &u.Files[i]
+		}
+	}
+	return video
 }
 
 // OriginalLanguage is the language the lesson was given in: that of its original recording ("_o_" in the file's
