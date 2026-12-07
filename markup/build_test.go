@@ -180,6 +180,18 @@ func TestChaptersFromTheAudioWithoutATranscript(t *testing.T) {
 		[]string{"reader", "reader", "rav"})
 }
 
+func TestRabashAnswersAQuestionInHisRecording(t *testing.T) {
+	ps, words := dps(dp("רב״ש", false, 0, 60, "הסבר"), dp("תלמיד", false, 60, 65, "למה?"),
+		dp("רב״ש", false, 65, 90, "כי"), dp("תלמיד", false, 90, 95, "ועוד?"))
+	seg := FromAudio(ps, words, 100)
+	var got []span
+	for _, c := range seg.Chapters {
+		got = append(got, span{c.Type, c.PStart, c.PEnd})
+	}
+	eq(t, got, []span{{"other", 0, 0}, {"qa", 1, 2}, {"qa", 3, 3}})
+	eq(t, speaker(seg.Paragraphs[0]), "rabash")
+}
+
 func TestBuildFallsBackToTheAudioWithoutMarks(t *testing.T) {
 	ps, words := dps(dp("הרב", false, 0, 5, "שלום"))
 	seg := Build(ps, words, "<p>בלי סימנים</p>", 10)
@@ -223,6 +235,8 @@ func TestTheDocumentGivesTextFromTheWordsWithoutATranscript(t *testing.T) {
 func TestSpeakerRolesFromAiTrns(t *testing.T) {
 	eq(t, Role(models.DiarizeParagraph{Label: "הרב", Speaker: "Rav"}), "rav")
 	eq(t, Role(models.DiarizeParagraph{Speaker: "Reader"}), "reader")
+	eq(t, Role(models.DiarizeParagraph{Label: "רב״ש", Speaker: "Rabash"}), "rabash")
+	eq(t, Role(models.DiarizeParagraph{Label: "Rabash", Speaker: "Rabash"}), "rabash")
 	eq(t, Role(models.DiarizeParagraph{Label: "תלמיד", Speaker: "SPEAKER_03"}), "student")
 	eq(t, Role(models.DiarizeParagraph{Speaker: "SPEAKER_03"}), "student")
 	eq(t, Role(models.DiarizeParagraph{}), "")

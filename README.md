@@ -77,7 +77,7 @@ ai-trns (ai-tools :8766, GPU)          MDB (Postgres, только чтение)
 - `paragraphs[].i`, `chapters[].p_start / p_end` — индекс `<p>` в HTML транскрипта (`doc2html`, те абзацы, что
   показывает kmedia). Без транскрипта (`run.source = "audio"`, `transcript = null`) — индекс абзаца ai-trns,
   и тогда у абзаца есть `text`.
-- `speaker` — код роли: `rav` / `reader` / `student` или `null`; подпись рисует клиент.
+- `speaker` — код роли: `rav` / `rabash` (записи Рабаша) / `reader` / `student` или `null`; подпись рисует клиент.
 - `segmentation` — ревизия абзацев и глав. Текущая — последняя `human` / `migrated`, если есть, иначе последняя
   `auto`; `?rev=N` — конкретная. Каждый запуск пишет новую ревизию `auto`.
 - Типы глав: `reading` (чтение источника; `title` — объявление чтеца как есть), `commentary` (Рав после чтения),
