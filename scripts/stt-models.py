@@ -2,8 +2,8 @@
 """Backfill: runs made before archive-stt kept the STT model get data.stt_model from their ai-trns words job.
 
 The words job's ?format=json answer names the model: whisper_trainer@<sha>, or ai-trns's local model when the STT
-service was down. Pending runs are left to the service (it sets the model itself). A job ai-trns no longer has is
-counted and left without a model.
+service was down. Pending runs are left to the service (it sets the model itself). A job ai-trns no longer has (it
+keeps the recent ones only) or one with no result is counted and left without a model.
 
 Run on ai-tools: ARCHIVE_STT_AI_TRNS_KEY=... python3 stt-models.py /var/lib/archive-stt/<db> http://127.0.0.1:8766
 """
@@ -22,7 +22,7 @@ def model(base, key, job):
         with urllib.request.urlopen(req, timeout=120) as r:
             return json.load(r).get("model") or None
     except urllib.error.HTTPError as e:
-        if e.code == 404:
+        if e.code in (404, 409):  # no such job any more; a job with no result (failed)
             return None
         raise
 
