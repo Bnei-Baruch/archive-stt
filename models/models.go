@@ -265,6 +265,8 @@ type DocumentRun struct {
 	ID          string `json:"id"`
 	Created     string `json:"created"`
 	WordsSource string `json:"words_source"`
+	SttModel    string `json:"stt_model,omitempty"` // words_source stt: whisper_trainer[@<sha>] or ai-trns's local model
+	Batch       string `json:"batch,omitempty"`     // the process that started the run
 	Source      string `json:"source"`
 }
 

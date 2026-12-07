@@ -292,7 +292,8 @@ func TestTheChainWordsThenSpeakersThenMarkup(t *testing.T) {
 	check(t, []interface{}{doc.Version, doc.OriginalLanguage, doc.Language, doc.Media.FileUID},
 		[]interface{}{2, "he", "he", "AudioOr1"})
 	check(t, doc.Transcript, &models.FileRef{FileUID: "TextDoc1"})
-	check(t, doc.Run, models.DocumentRun{ID: run.ID, Created: run.Created, WordsSource: "stt", Source: "transcript"})
+	check(t, doc.Run, models.DocumentRun{ID: run.ID, Created: run.Created, WordsSource: "stt",
+		SttModel: "whisper_trainer@abc123", Source: "transcript"})
 	check(t, []interface{}{doc.Segmentation.Rev, doc.Segmentation.Source}, []interface{}{1, "auto"})
 	var types []string
 	for _, ch := range doc.Chapters {
