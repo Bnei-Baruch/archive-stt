@@ -4,9 +4,13 @@ package common
 // Speaker roles: codes, the client draws the labels
 const (
 	RoleRav     = "rav"
+	RoleRabash  = "rabash" // recordings of Rabash (ai-trns knows his voice: speaker "Rabash")
 	RoleReader  = "reader"
 	RoleStudent = "student"
 )
+
+// IsTeacher: the one who gives the lesson -- the Rav or, in his recordings, Rabash
+func IsTeacher(role string) bool { return role == RoleRav || role == RoleRabash }
 
 // Run kinds
 const (

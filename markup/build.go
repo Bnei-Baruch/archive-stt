@@ -5,7 +5,7 @@
 // Paragraph.I, Chapter.PStart / PEnd: index of the <p> element in the transcript's doc2html HTML -- the
 // paragraphs kmedia shows -- or, with no transcript (source "audio"), of the diarize paragraph (the document served
 // gives its text, from the words).
-// Speaker: a role code -- rav / reader / student -- or nil; the client draws the label. Times in seconds of the media.
+// Speaker: a role code -- rav / rabash / reader / student -- or nil; the client draws the label. Times in seconds of the media.
 //
 // Chapter types (a client shows an unknown one as "other"):
 //
@@ -39,9 +39,10 @@ import (
 // Roles maps ai-trns's speaker ids and display labels (ai_trns.diarize.labels) to role codes; the codes map to
 // themselves. Any other voice is a student.
 var Roles = map[string]string{
-	"Rav": common.RoleRav, "Reader": common.RoleReader,
-	"הרב": common.RoleRav, "קריין": common.RoleReader, "תלמיד": common.RoleStudent,
-	common.RoleRav: common.RoleRav, common.RoleReader: common.RoleReader, common.RoleStudent: common.RoleStudent,
+	"Rav": common.RoleRav, "Rabash": common.RoleRabash, "Reader": common.RoleReader,
+	"הרב": common.RoleRav, "רב״ש": common.RoleRabash, "קריין": common.RoleReader, "תלמיד": common.RoleStudent,
+	common.RoleRav: common.RoleRav, common.RoleRabash: common.RoleRabash, common.RoleReader: common.RoleReader,
+	common.RoleStudent: common.RoleStudent,
 }
 
 // Role is the role code of an ai-trns paragraph's speaker, by its label (then its raw id); "" if it has neither
@@ -466,7 +467,7 @@ func FromAudio(ps []models.DiarizeParagraph, words []models.Word, duration float
 				kind = "reading"
 			}
 		case label == common.RoleStudent:
-			// a new question unless it is a follow-up in a question the Rav has not answered yet
+			// a new question unless it is a follow-up in a question the teacher has not answered yet
 			if cur < 0 || chapters[cur].Type != "qa" || ravAnswered(ps, chapters[cur].PStart, i) {
 				kind = "qa"
 			}
@@ -492,7 +493,7 @@ func FromAudio(ps []models.DiarizeParagraph, words []models.Word, duration float
 
 func ravAnswered(ps []models.DiarizeParagraph, a, b int) bool {
 	for k := a; k < b; k++ {
-		if Role(ps[k]) == common.RoleRav {
+		if common.IsTeacher(Role(ps[k])) {
 			return true
 		}
 	}
