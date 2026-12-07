@@ -132,6 +132,8 @@ func (f *fakeAiTrns) Result(id, format string) ([]byte, error) {
 			return []byte("\n"), nil
 		}
 		return []byte("1\n00:00:00,000 --> 00:00:01,000\nשלום\n"), nil
+	case "w1/json":
+		return []byte(`{"version": 1, "model": "whisper_trainer@abc123", "words": []}`), nil
 	case "s1/paragraphs", "s1/json":
 		return diarizeAnswer(format), nil
 	}
@@ -266,6 +268,8 @@ func TestTheChainWordsThenSpeakersThenMarkup(t *testing.T) {
 	e.ai.jobs["w1"].Status = "done"
 	r := e.run("/cus/Unit0001/runs/latest")
 	check(t, []string{r.Stage, r.Jobs.Words, r.Jobs.Speakers}, []string{"speakers", "w1", "s1"})
+	check(t, r.Data.SttModel, "whisper_trainer@abc123") // which STT gave the words
+	check(t, r.Data.Batch, "")                          // started by hand
 	c := e.ai.calls[1]
 	check(t, []string{c[0], c[4]}, []string{"speakers", "Unit0001"})
 	if !strings.Contains(c[3], "שלום") {
@@ -288,7 +292,8 @@ func TestTheChainWordsThenSpeakersThenMarkup(t *testing.T) {
 	check(t, []interface{}{doc.Version, doc.OriginalLanguage, doc.Language, doc.Media.FileUID},
 		[]interface{}{2, "he", "he", "AudioOr1"})
 	check(t, doc.Transcript, &models.FileRef{FileUID: "TextDoc1"})
-	check(t, doc.Run, models.DocumentRun{ID: run.ID, Created: run.Created, WordsSource: "stt", Source: "transcript"})
+	check(t, doc.Run, models.DocumentRun{ID: run.ID, Created: run.Created, WordsSource: "stt",
+		SttModel: "whisper_trainer@abc123", Source: "transcript"})
 	check(t, []interface{}{doc.Segmentation.Rev, doc.Segmentation.Source}, []interface{}{1, "auto"})
 	var types []string
 	for _, ch := range doc.Chapters {
@@ -929,4 +934,16 @@ func TestPutAutoAnnotation(t *testing.T) {
 			t.Fatalf("%s: %d", bad, rec.Code)
 		}
 	}
+}
+
+func TestTheBatchIsKeptInTheRun(t *testing.T) {
+	e := newEnv(t)
+	run := new(models.Run)
+	check(t, e.do("POST", "/cus/Unit0001/markup?batch=peimot-all", run).Code, 202)
+	check(t, run.Data.Batch, "peimot-all")
+	// a start by another process while it runs: the same run, its batch kept
+	again := new(models.Run)
+	e.do("POST", "/cus/Unit0001/markup?batch=other", again)
+	check(t, []string{again.ID, again.Data.Batch}, []string{run.ID, "peimot-all"})
+	check(t, e.do("POST", "/cus/Unit0001/markup?force=true&batch="+strings.Repeat("x", 65), nil).Code, 400)
 }

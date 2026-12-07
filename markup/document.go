@@ -41,7 +41,7 @@ func Document(seg *models.Segmentation, run *models.Run, words *models.Words) *m
 		Version: Version, UID: seg.CuUID, OriginalLanguage: orig, Language: run.Language,
 		Media: run.Data.Media, Transcript: transcript,
 		Run: models.DocumentRun{ID: run.ID, Created: run.Created, WordsSource: run.WordsSource,
-			Source: seg.Data.Source},
+			SttModel: run.Data.SttModel, Batch: run.Data.Batch, Source: seg.Data.Source},
 		Segmentation: models.DocumentSegmentation{Rev: seg.Rev, Source: seg.Source, Created: seg.Created},
 		Paragraphs:   withText(nonNil(seg.Data.Paragraphs), seg.Data.Source, words), Chapters: nonNilC(seg.Data.Chapters),
 		Stats: stats,

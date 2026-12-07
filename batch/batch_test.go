@@ -138,13 +138,13 @@ func TestForceAndLanguage(t *testing.T) {
 	f := &fakeServer{status: map[string]string{"Ready001": "ready"}, checks: map[string]int{}}
 	r, _ := setup(t, f)
 	os.WriteFile(r.OKPath, []byte("Ready001\n"), 0o644)
-	r.Force, r.Language = true, "ru"
+	r.Force, r.Language, r.Batch = true, "ru", "peimot-all"
 	todo, _ := r.Prepare([]string{"Ready001"})
 	eq(t, todo, []string{"Ready001"})
 	if err := r.Run(todo); err != nil {
 		t.Fatal(err)
 	}
-	eq(t, f.starts, []string{"Ready001?force=true&language=ru"})
+	eq(t, f.starts, []string{"Ready001?batch=peimot-all&force=true&language=ru"})
 	eq(t, read(t, r.OKPath), "Ready001\n") // listed once
 }
 

@@ -2,7 +2,7 @@
 // edited, not word for word) are in the lessons of their day, by their words, written to archive-stt as automatic
 // annotations (kind clip, origin peimot:<day>/<document>/<NNN>, the excerpt's title and text in its texts).
 //
-// The excerpts: a folder of days, <dd.mm.yyyy>/<document>/NNN.txt (mdb-hl's extract_peimot.py). The lessons of a
+// The excerpts: a folder of days, <dd.mm.yyyy>/<document>/NNN.txt (scripts/peimot/extract_peimot.py). The lessons of a
 // day: a list made once from MDB (scripts/peimot-lessons.sql). An excerpt is looked for only in the lessons of its
 // day (search.Anchored over the lesson's text: the transcript's words, else the heard ones); found in several (the
 // morning lesson's text said again in the evening) -- the lesson with the lowest number that day (the morning one),

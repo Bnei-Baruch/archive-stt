@@ -27,6 +27,7 @@ type Runner struct {
 	Base       string // where runs are started (the tunnel or the service itself)
 	StatusBase string // where they are watched (the same, or the public proxy for a dry run)
 	Language   string // "" -- the lesson's original language
+	Batch      string // its name, kept in the runs it starts ("" -- none)
 	Force      bool
 	RedoSTT    bool // a ready lesson whose words are from the STT is run again
 	Rebuild    bool // POST /cus/{uid}/rebuild instead of a run
@@ -288,6 +289,9 @@ func (r *Runner) startURL(uid string) string {
 	q := url.Values{"force": {fmt.Sprint(r.Force)}}
 	if r.Language != "" {
 		q.Set("language", r.Language)
+	}
+	if r.Batch != "" {
+		q.Set("batch", r.Batch)
 	}
 	return r.Base + "/cus/" + uid + "/markup?" + q.Encode()
 }

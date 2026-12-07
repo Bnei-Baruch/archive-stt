@@ -140,6 +140,22 @@ func (p *Pipeline) diarizeResult(jobID string) (*models.Words, *models.DiarizeAn
 	return words, answer, "", nil
 }
 
+// sttModel is the model that gave a words job's words (its ?format=json answer): whisper_trainer@<sha>, or ai-trns's
+// local model when the STT service was down
+func (p *Pipeline) sttModel(jobID string) (string, error) {
+	b, err := p.AiTrns.Result(jobID, "json")
+	if err != nil {
+		return "", err
+	}
+	var answer struct {
+		Model string `json:"model"`
+	}
+	if err := json.Unmarshal(b, &answer); err != nil {
+		return "", fmt.Errorf("ai-trns: job %s: %v", jobID, err)
+	}
+	return answer.Model, nil
+}
+
 // NoSpeech is the error of a run whose transcription has no words (a song, music, silence)
 const NoSpeech = "transcription: no speech recognized"
 
@@ -164,6 +180,9 @@ func (p *Pipeline) advance(run models.Run) (*models.Run, error) {
 		}
 		srt, err := p.AiTrns.Result(j.ID, "srt")
 		if err != nil {
+			return nil, err
+		}
+		if run.Data.SttModel, err = p.sttModel(j.ID); err != nil {
 			return nil, err
 		}
 		if !strings.Contains(string(srt), "-->") { // a song, music, silence: nothing for the speakers job
@@ -283,8 +302,8 @@ func (p *Pipeline) SyncAll() {
 }
 
 // Start begins a first run on the lesson's original recording (or that in language); a pending one is returned
-// as is unless force
-func (p *Pipeline) Start(uid, language string, force bool, author string) (*models.Run, error) {
+// as is unless force (it keeps the batch that started it). batch: the process that starts it, "" -- by hand
+func (p *Pipeline) Start(uid, language string, force bool, author, batch string) (*models.Run, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	run, err := p.sync(uid)
@@ -339,7 +358,7 @@ func (p *Pipeline) Start(uid, language string, force bool, author string) (*mode
 	run = &models.Run{
 		ID: newID(), CuUID: uid, Kind: common.RunKindFirst, Language: language, FileUID: audio.ID,
 		Stage: stage, Status: common.StatusPending, WordsSource: wordsSource, Jobs: jobs, Created: utils.Now(),
-		Data: models.RunData{AudioURL: audioURL, OriginalLanguage: original,
+		Data: models.RunData{AudioURL: audioURL, OriginalLanguage: original, Batch: batch,
 			Media: models.Media{FileUID: audio.ID, DurationS: duration}},
 	}
 	if author != "" {

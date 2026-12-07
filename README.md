@@ -63,7 +63,8 @@ ai-trns (ai-tools :8766, GPU)          MDB (Postgres, только чтение)
   "version": 2, "uid": "5JBUHZoo", "original_language": "he", "language": "he",
   "media":        {"file_uid": "1lb9IZdV", "duration_s": 4710},
   "transcript":   {"file_uid": "..."},
-  "run":          {"id": "...", "created": "...", "words_source": "stt", "source": "transcript"},
+  "run":          {"id": "...", "created": "...", "words_source": "stt", "stt_model": "whisper_trainer@<sha>",
+                   "batch": "peimot-all", "source": "transcript"},
   "segmentation": {"rev": 1, "source": "auto", "created": "..."},
   "paragraphs":   [{"i": 0, "start": 0.47, "end": 23.21, "speaker": "reader"}],
   "chapters":     [{"type": "reading", "title": "...", "start": 28.0, "end": 661.0, "p_start": 1, "p_end": 1}],
@@ -104,7 +105,7 @@ ai-trns (ai-tools :8766, GPU)          MDB (Postgres, только чтение)
 | `GET` | `/annotations?origin=&kind=&status=&from=&to=` | аннотации, сделанные из `origin`, во всех уроках: клип `mdb:<uid юнита>` → где он; остальное — как выше |
 | `GET` | `/annotations/{id}`, `/annotations/{id}/revisions` | одна аннотация; история её состояний. Не `accepted` — `404`, кроме как с ключом / с этого хоста |
 | `GET` | `/cus/{uid}/runs` | запуски урока, новые первыми |
-| `GET` | `/cus/{uid}/runs/latest`, `/cus/{uid}/runs/{id}` | запуск: `kind`, `file_uid`, `words_source`, `status` `pending` (`stage`: `words` → `speakers`) → `ready` / `failed` (`error`), задачи ai-trns |
+| `GET` | `/cus/{uid}/runs/latest`, `/cus/{uid}/runs/{id}` | запуск: `kind`, `file_uid`, `words_source`, `data.stt_model` (кто распознал: `whisper_trainer[@<sha>]` или локальная модель ai-trns `whisper-large-v3-turbo-hebrew-kabbalah-ct2`), `data.batch`, `status` `pending` (`stage`: `words` → `speakers`) → `ready` / `failed` (`error`), задачи ai-trns |
 | `GET` | `/health` | |
 
 Ошибки запуска: `400` неверный `uid`/`language`, `404` нет такого урока в kmedia, `422` нет оригинальной записи,
@@ -274,5 +275,6 @@ WHERE f.properties->>'insert_type' = 'subtitles' AND f.language = 'he'
 | `--ssh`, `--port 8771` | туннель |
 | `--no-ssh`, `--url` | без туннеля |
 | `--ok`, `--failed` | другие файлы списков (по умолчанию `markup-*.txt`, с `--rebuild` — `rebuild-*.txt`) |
+| `--batch` | имя процесса в запусках (`run.data.batch`; по умолчанию — имя файла списка без `.txt`, для uid и stdin — нет) |
 
 Список юнитов из MDB — пока скрипт `local/mdb_units.py` (не в git, описание — `local/README.md`).

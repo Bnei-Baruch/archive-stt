@@ -26,7 +26,8 @@ func uidParam(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return uid, true
 }
 
-// StartMarkup: POST /cus/{uid}/markup?language=&force=false -> 202 + the run
+// StartMarkup: POST /cus/{uid}/markup?language=&force=false&batch= -> 202 + the run; batch: the process that
+// starts it (archive-stt markup: its list's name), kept in the run's data
 func (h *Handlers) StartMarkup(w http.ResponseWriter, r *http.Request) {
 	author, ok := h.mayStart(w, r)
 	if !ok {
@@ -50,7 +51,12 @@ func (h *Handlers) StartMarkup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	run, err := h.Pipeline.Start(uid, language, force, author)
+	batchName := strings.TrimSpace(q.Get("batch"))
+	if len(batchName) > 64 {
+		fail(w, http.StatusBadRequest, "batch: 64 characters at most")
+		return
+	}
+	run, err := h.Pipeline.Start(uid, language, force, author, batchName)
 	var se *pipeline.StartError
 	if errors.As(err, &se) {
 		fail(w, se.Status, se.Msg)

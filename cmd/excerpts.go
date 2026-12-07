@@ -28,7 +28,7 @@ in the annotation's texts, he).
     archive-stt excerpts --from 2025-01-01 --to 2025-01-07 /Volumes/Data/mdb-search/peimot/txt
     archive-stt excerpts --dry-run --from 2025-01-01 --to 2025-01-01 <folder>    # what would be written
 
-The folder: <dd.mm.yyyy>/<document>/NNN.txt (mdb-hl's extract_peimot.py); a title line all in *...* is the part of
+The folder: <dd.mm.yyyy>/<document>/NNN.txt (scripts/peimot/extract_peimot.py); a title line all in *...* is the part of
 the lesson the excerpts after it are from. The lessons of a day: --lessons (scripts/peimot-lessons.sql); they must
 be marked up (markup) -- a day with none of them marked up is an error, done again by the next pass. An excerpt is
 looked for only in the lessons of its day, by pieces of its words (search.Anchored over the lesson's transcript,

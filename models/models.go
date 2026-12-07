@@ -23,6 +23,8 @@ type RunData struct {
 	AudioURL         string                 `json:"audio_url,omitempty"`
 	OriginalLanguage string                 `json:"original_language,omitempty"`
 	Media            Media                  `json:"media"`
+	SttModel         string                 `json:"stt_model,omitempty"` // ai-trns words: whisper_trainer@<sha> or its local model
+	Batch            string                 `json:"batch,omitempty"`     // the process that started it (a list's name); "" -- by hand
 	Finished         string                 `json:"finished,omitempty"`
 	Stats            map[string]interface{} `json:"stats,omitempty"`
 }
@@ -263,6 +265,8 @@ type DocumentRun struct {
 	ID          string `json:"id"`
 	Created     string `json:"created"`
 	WordsSource string `json:"words_source"`
+	SttModel    string `json:"stt_model,omitempty"` // words_source stt: whisper_trainer[@<sha>] or ai-trns's local model
+	Batch       string `json:"batch,omitempty"`     // the process that started the run
 	Source      string `json:"source"`
 }
 

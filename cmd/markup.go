@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -21,6 +22,7 @@ const publicURL = "https://ai-tools.kab.info/archive-stt"
 
 var markupFlags struct {
 	language, ssh, url, ok, failed string
+	batch                          string
 	force, dryRun, noSSH           bool
 	rebuild, redoSTT               bool
 	parallel, port                 int
@@ -59,6 +61,8 @@ func init() {
 	RootCmd.AddCommand(markupCmd)
 	f := markupCmd.Flags()
 	f.StringVar(&markupFlags.language, "language", "", "the audio's language (default: the lesson's original)")
+	f.StringVar(&markupFlags.batch, "batch", "", "the name kept in the runs it starts (default: the list file's "+
+		"name without .txt; none for uids or stdin)")
 	f.BoolVar(&markupFlags.force, "force", false, "run again even if the markup is ready")
 	f.BoolVar(&markupFlags.redoSTT, "redo-stt", false, "run again the ready lessons whose words are from the STT")
 	f.BoolVar(&markupFlags.rebuild, "rebuild", false, "rebuild the segmentation from the kept words, no runs")
@@ -74,6 +78,17 @@ func init() {
 	f.StringVar(&markupFlags.failed, "failed", "", "lessons that failed: uid<TAB>error (default: markup-failed.txt, "+
 		"rebuild-failed.txt with --rebuild)")
 	viper.SetDefault("markup.ssh", "")
+}
+
+// batchName is the name of the list a batch runs (peimot-all.txt -> peimot-all): the first argument that is a
+// file; "" for uids and stdin
+func batchName(args []string) string {
+	for _, a := range args {
+		if st, err := os.Stat(a); err == nil && !st.IsDir() {
+			return strings.TrimSuffix(filepath.Base(a), filepath.Ext(a))
+		}
+	}
+	return ""
 }
 
 func fatal(format string, a ...interface{}) {
@@ -140,6 +155,9 @@ func markupFn(cmd *cobra.Command, args []string) {
 	if len(uids) == 0 {
 		fatal("no uids")
 	}
+	if fl.batch == "" {
+		fl.batch = batchName(args)
+	}
 	base := strings.TrimRight(fl.url, "/")
 	if base == "" {
 		base = fmt.Sprintf("http://127.0.0.1:%d", fl.port)
@@ -147,7 +165,7 @@ func markupFn(cmd *cobra.Command, args []string) {
 	client := &http.Client{Timeout: 30 * time.Second}
 
 	stop, abort := make(chan struct{}), make(chan struct{})
-	r := &batch.Runner{Base: base, StatusBase: base, Language: fl.language, Force: fl.force,
+	r := &batch.Runner{Base: base, StatusBase: base, Language: fl.language, Batch: fl.batch, Force: fl.force,
 		RedoSTT: fl.redoSTT, Rebuild: fl.rebuild, Parallel: fl.parallel,
 		Poll: fl.poll, DryRun: fl.dryRun, OKPath: fl.ok, FailedPath: fl.failed, Out: os.Stdout, HTTP: client,
 		Stop: stop, Abort: abort}
@@ -159,8 +177,8 @@ func markupFn(cmd *cobra.Command, args []string) {
 	if language == "" {
 		language = "original"
 	}
-	fmt.Printf("%s %d lessons: %d in %s already, %d to check and run; %d at a time, language %s\n",
-		time.Now().Format("15:04:05"), len(uids), len(r.Skipped), fl.ok, len(todo), fl.parallel, language)
+	fmt.Printf("%s %d lessons: %d in %s already, %d to check and run; %d at a time, language %s, batch %q\n",
+		time.Now().Format("15:04:05"), len(uids), len(r.Skipped), fl.ok, len(todo), fl.parallel, language, fl.batch)
 	if len(todo) == 0 {
 		fmt.Println("nothing to do")
 		return

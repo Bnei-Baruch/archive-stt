@@ -20,3 +20,5 @@ links.txt
 links-found.txt
 links-not-found.txt
 batch/ChatExport_*/
+__pycache__/
+drawings-work/
