@@ -274,5 +274,6 @@ WHERE f.properties->>'insert_type' = 'subtitles' AND f.language = 'he'
 | `--ssh`, `--port 8771` | туннель |
 | `--no-ssh`, `--url` | без туннеля |
 | `--ok`, `--failed` | другие файлы списков (по умолчанию `markup-*.txt`, с `--rebuild` — `rebuild-*.txt`) |
+| `--batch` | имя процесса в запусках (`run.data.batch`; по умолчанию — имя файла списка без `.txt`, для uid и stdin — нет) |
 
 Список юнитов из MDB — пока скрипт `local/mdb_units.py` (не в git, описание — `local/README.md`).

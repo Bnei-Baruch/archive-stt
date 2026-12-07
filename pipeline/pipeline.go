@@ -302,8 +302,8 @@ func (p *Pipeline) SyncAll() {
 }
 
 // Start begins a first run on the lesson's original recording (or that in language); a pending one is returned
-// as is unless force
-func (p *Pipeline) Start(uid, language string, force bool, author string) (*models.Run, error) {
+// as is unless force (it keeps the batch that started it). batch: the process that starts it, "" -- by hand
+func (p *Pipeline) Start(uid, language string, force bool, author, batch string) (*models.Run, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	run, err := p.sync(uid)
@@ -358,7 +358,7 @@ func (p *Pipeline) Start(uid, language string, force bool, author string) (*mode
 	run = &models.Run{
 		ID: newID(), CuUID: uid, Kind: common.RunKindFirst, Language: language, FileUID: audio.ID,
 		Stage: stage, Status: common.StatusPending, WordsSource: wordsSource, Jobs: jobs, Created: utils.Now(),
-		Data: models.RunData{AudioURL: audioURL, OriginalLanguage: original,
+		Data: models.RunData{AudioURL: audioURL, OriginalLanguage: original, Batch: batch,
 			Media: models.Media{FileUID: audio.ID, DurationS: duration}},
 	}
 	if author != "" {
