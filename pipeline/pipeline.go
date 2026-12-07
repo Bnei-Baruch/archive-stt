@@ -374,6 +374,52 @@ func (p *Pipeline) Start(uid, language string, force bool, author, batch string)
 	return run, nil
 }
 
+// RedoSpeakers starts a run of kind speakers: the speakers job again (on the voice samples ai-trns has now) on the
+// kept words of a run (runID; "": the lesson's latest ready one), given to it as SRT cues -- no STT. The run takes
+// that run's file, words source and STT model. A pending run is returned as is.
+func (p *Pipeline) RedoSpeakers(uid, runID, author, batch string) (*models.Run, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	run, err := p.sync(uid)
+	if err != nil {
+		return nil, err
+	}
+	if run != nil && run.Status == common.StatusPending {
+		return run, nil
+	}
+	base, err := p.rebuildRun(uid, runID)
+	if err != nil {
+		return nil, err
+	}
+	words, err := p.Store.LoadWords(base.FileUID, base.ID)
+	if err != nil {
+		return nil, &StartError{409, fmt.Sprintf("run %s: no words kept: %v", base.ID, err)}
+	}
+	srt, n := subtitles.FromWords(words.Words)
+	if n == 0 {
+		return nil, &StartError{409, fmt.Sprintf("run %s: no words", base.ID)}
+	}
+	jobID, err := p.AiTrns.CreateSpeakersJob(base.Data.AudioURL, base.Language, srt, uid)
+	if err != nil {
+		return nil, &StartError{502, err.Error()}
+	}
+	run = &models.Run{
+		ID: newID(), CuUID: uid, Kind: common.RunKindSpeakers, Language: base.Language, FileUID: base.FileUID,
+		Stage: common.StageSpeakers, Status: common.StatusPending, WordsSource: base.WordsSource,
+		VttFileUID: base.VttFileUID, Jobs: models.Jobs{Speakers: jobID}, Created: utils.Now(),
+		Data: models.RunData{AudioURL: base.Data.AudioURL, OriginalLanguage: base.Data.OriginalLanguage,
+			Media: base.Data.Media, SttModel: base.Data.SttModel, Batch: batch, WordsRun: base.ID},
+	}
+	if author != "" {
+		run.Author = &author
+	}
+	if err := p.Store.SaveRun(run); err != nil {
+		return nil, err
+	}
+	slog.Info("speakers run started", "uid", uid, "id", run.ID, "words_run", base.ID, "cues", n)
+	return run, nil
+}
+
 // checkedSubtitles is the lesson's checked subtitles in language (MDB) and their cues as SRT; ("", "") if it has
 // none or there is no MDB. A file that gives no cues is logged and the STT is used.
 func (p *Pipeline) checkedSubtitles(uid, language string) (string, string, error) {

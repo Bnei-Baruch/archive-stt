@@ -301,6 +301,9 @@ archive-stt:
       `archive-stt markup --rebuild`. Та же ревизия, что последняя `auto` запуска, не пишется (`unchanged`);
       транскрипт ревизии — в `segmentation.data.transcript`.
       Задеплоено 2026-11-23, проверено на `5JBUHZoo` (`unchanged`; по аудио — в транскрипте нет пометок).
+- [ ] `POST /cus/{uid}/speakers` — только спикеры заново на сохранённых словах (запуск `kind: speakers`, без STT),
+      массово — `archive-stt markup --redo-speakers`. Для: образцы голоса Рабаша в ai-trns (`Rabash/`, роль
+      `rabash`, ветка `speaker-rabash`) → его записи (`הקלטה רב״ש`, «Recording of Rabash»). Не задеплоено.
 
 ### Этап 2 — поиск: время фрагментов и время ↔ текст (первоочередное)
 

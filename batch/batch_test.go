@@ -49,7 +49,11 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			json.NewEncoder(w).Encode(map[string]string{"detail": "no kmedia unit " + uid})
 			return
 		}
+		if parts[2] == "speakers" {
+			uid = "speakers:" + uid
+		}
 		f.starts = append(f.starts, uid+"?"+r.URL.RawQuery)
+		uid = parts[1]
 		f.status[uid] = "pending"
 		f.checks[uid] = 0
 		w.WriteHeader(202)
@@ -242,4 +246,19 @@ func TestRedoSTTRunsAgainOnlyTheReadyFromTheSTT(t *testing.T) {
 	}
 	eq(t, f.starts, []string{"Stt00001?force=false", "New00001?force=false"})
 	eq(t, len(r.Passed), 3)
+}
+
+func TestRedoSpeakersRunsTheSpeakersAgainOnTheReadyAndWaitsForThePending(t *testing.T) {
+	f := &fakeServer{status: map[string]string{"Ready001": "ready", "Pend0001": "pending", "Fails001": "failed"},
+		checks: map[string]int{}, words: map[string]string{"Ready001": "stt"}, steps: 1}
+	r, _ := setup(t, f)
+	r.RedoSpeakers, r.Batch = true, "rabash"
+	os.WriteFile(r.OKPath, []byte("Done0001\n"), 0o644) // its own ok list: done already
+	todo, _ := r.Prepare([]string{"Ready001", "Pend0001", "Done0001"})
+	if err := r.Run(todo); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, f.starts, []string{"speakers:Ready001?batch=rabash"})
+	eq(t, r.Skipped, []string{"Done0001"})
+	eq(t, len(r.Passed), 2)
 }

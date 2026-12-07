@@ -10,9 +10,10 @@ const (
 
 // Run kinds
 const (
-	RunKindFirst = "first" // the lesson's first markup
-	RunKindFile  = "file"  // the original file was replaced
-	RunKindModel = "model" // the same file, a newer STT model
+	RunKindFirst    = "first"    // the lesson's first markup
+	RunKindFile     = "file"     // the original file was replaced
+	RunKindModel    = "model"    // the same file, a newer STT model
+	RunKindSpeakers = "speakers" // the speakers again on a run's kept words (new voice samples): no STT
 )
 
 // Run stages and statuses

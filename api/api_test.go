@@ -579,6 +579,43 @@ func TestRebuildFromAGivenRun(t *testing.T) {
 	check(t, e.do("POST", "/cus/Unit0001/rebuild", nil, func(r *http.Request) { r.RemoteAddr = "203.0.113.7:1" }).Code, 403)
 }
 
+func TestSpeakersAgainOnTheKeptWordsNoSTT(t *testing.T) {
+	e := newEnv(t)
+	check(t, e.do("POST", "/cus/Unit0001/speakers", nil).Code, 404) // no run to take the words of
+	first := new(models.Run)
+	e.do("POST", "/cus/Unit0001/markup?batch=first", first)
+	e.finish()
+	e.ai.calls = nil
+	delete(e.ai.jobs, "s1")
+	run := new(models.Run)
+	check(t, e.do("POST", "/cus/Unit0001/speakers?batch=rabash", run).Code, 202)
+	check(t, []interface{}{run.Kind, run.Stage, run.Status, run.FileUID, run.WordsSource, run.Jobs},
+		[]interface{}{"speakers", "speakers", "pending", "AudioOr1", "stt", models.Jobs{Speakers: "s1"}})
+	check(t, []string{run.Data.WordsRun, run.Data.SttModel, run.Data.Batch},
+		[]string{first.ID, "whisper_trainer@abc123", "rabash"})
+	// only the speakers job, on the kept words as cues
+	check(t, len(e.ai.calls), 1)
+	c := e.ai.calls[0]
+	check(t, []string{c[0], c[1], c[2], c[4]},
+		[]string{"speakers", "https://cdn.kabbalahmedia.info/AudioOr1", "he", "Unit0001"})
+	words, _ := e.p.Store.LoadWords("AudioOr1", first.ID)
+	if !strings.Contains(c[3], " --> ") || !strings.Contains(c[3], words.Words[0].Word) {
+		t.Fatalf("the kept words go as SRT: %q", c[3])
+	}
+	// a second start while it runs is the same run
+	again := new(models.Run)
+	e.do("POST", "/cus/Unit0001/speakers", again)
+	check(t, again.ID, run.ID)
+	e.ai.jobs["s1"].Status = "done"
+	check(t, e.run("/cus/Unit0001/runs/latest").Status, "ready")
+	doc := new(models.Document)
+	e.do("GET", "/cus/Unit0001/markup", doc)
+	check(t, []interface{}{doc.Run.ID, doc.Run.SttModel, doc.Run.Batch, doc.Segmentation.Rev},
+		[]interface{}{run.ID, "whisper_trainer@abc123", "rabash", 2})
+	check(t, e.do("POST", "/cus/Unit0001/speakers?run=nosuchrun", nil).Code, 404)
+	check(t, e.do("POST", "/cus/Unit0001/speakers", nil, func(r *http.Request) { r.RemoteAddr = "203.0.113.7:1" }).Code, 403)
+}
+
 func TestATranscriptThatCannotBeHadAtARunsEndGivesTheAudioNotAFailure(t *testing.T) {
 	e := newEnv(t)
 	e.do("POST", "/cus/Unit0001/markup", nil)
