@@ -132,6 +132,8 @@ func (f *fakeAiTrns) Result(id, format string) ([]byte, error) {
 			return []byte("\n"), nil
 		}
 		return []byte("1\n00:00:00,000 --> 00:00:01,000\nשלום\n"), nil
+	case "w1/json":
+		return []byte(`{"version": 1, "model": "whisper_trainer@abc123", "words": []}`), nil
 	case "s1/paragraphs", "s1/json":
 		return diarizeAnswer(format), nil
 	}
@@ -266,6 +268,7 @@ func TestTheChainWordsThenSpeakersThenMarkup(t *testing.T) {
 	e.ai.jobs["w1"].Status = "done"
 	r := e.run("/cus/Unit0001/runs/latest")
 	check(t, []string{r.Stage, r.Jobs.Words, r.Jobs.Speakers}, []string{"speakers", "w1", "s1"})
+	check(t, r.Data.SttModel, "whisper_trainer@abc123") // which STT gave the words
 	c := e.ai.calls[1]
 	check(t, []string{c[0], c[4]}, []string{"speakers", "Unit0001"})
 	if !strings.Contains(c[3], "שלום") {

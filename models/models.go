@@ -23,6 +23,7 @@ type RunData struct {
 	AudioURL         string                 `json:"audio_url,omitempty"`
 	OriginalLanguage string                 `json:"original_language,omitempty"`
 	Media            Media                  `json:"media"`
+	SttModel         string                 `json:"stt_model,omitempty"` // ai-trns words: whisper_trainer@<sha> or its local model
 	Finished         string                 `json:"finished,omitempty"`
 	Stats            map[string]interface{} `json:"stats,omitempty"`
 }
