@@ -31,6 +31,7 @@ import (
 type AiTrns interface {
 	CreateWordsJob(audioURL, language string) (string, error)
 	CreateSpeakersJob(audioURL, language, srt, uid string) (string, error)
+	CreateTimedSpeakersJob(audioURL, language string, words []byte, uid string) (string, error)
 	Job(id string) (*aitrns.Job, error)
 	Result(id, format string) ([]byte, error)
 }
@@ -375,8 +376,8 @@ func (p *Pipeline) Start(uid, language string, force bool, author, batch string)
 }
 
 // RedoSpeakers starts a run of kind speakers: the speakers job again (on the voice samples ai-trns has now) on the
-// kept words of a run (runID; "": the lesson's latest ready one), given to it as SRT cues -- no STT. The run takes
-// that run's file, words source and STT model. A pending run is returned as is.
+// kept words of a run (runID; "": the lesson's latest ready one), timed already -- no STT, and ai-trns keeps their
+// times (no alignment). The run takes that run's file, words source and STT model. A pending run is returned as is.
 func (p *Pipeline) RedoSpeakers(uid, runID, author, batch string) (*models.Run, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -395,11 +396,14 @@ func (p *Pipeline) RedoSpeakers(uid, runID, author, batch string) (*models.Run, 
 	if err != nil {
 		return nil, &StartError{409, fmt.Sprintf("run %s: no words kept: %v", base.ID, err)}
 	}
-	srt, n := subtitles.FromWords(words.Words)
-	if n == 0 {
+	if len(words.Words) == 0 {
 		return nil, &StartError{409, fmt.Sprintf("run %s: no words", base.ID)}
 	}
-	jobID, err := p.AiTrns.CreateSpeakersJob(base.Data.AudioURL, base.Language, srt, uid)
+	b, err := json.Marshal(words)
+	if err != nil {
+		return nil, err
+	}
+	jobID, err := p.AiTrns.CreateTimedSpeakersJob(base.Data.AudioURL, base.Language, b, uid)
 	if err != nil {
 		return nil, &StartError{502, err.Error()}
 	}
@@ -416,7 +420,7 @@ func (p *Pipeline) RedoSpeakers(uid, runID, author, batch string) (*models.Run, 
 	if err := p.Store.SaveRun(run); err != nil {
 		return nil, err
 	}
-	slog.Info("speakers run started", "uid", uid, "id", run.ID, "words_run", base.ID, "cues", n)
+	slog.Info("speakers run started", "uid", uid, "id", run.ID, "words_run", base.ID, "words", len(words.Words))
 	return run, nil
 }
 

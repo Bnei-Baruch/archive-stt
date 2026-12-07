@@ -120,6 +120,16 @@ func (c *Client) CreateWordsJob(audioURL, language string) (string, error) {
 
 // CreateSpeakersJob starts the speakers and paragraphs of the audio, aligned to the words job's SRT
 func (c *Client) CreateSpeakersJob(audioURL, language, srt, uid string) (string, error) {
+	return c.speakersJob(audioURL, language, uid, "srt", "cues.srt", "application/x-subrip", []byte(srt))
+}
+
+// CreateTimedSpeakersJob starts the speakers and paragraphs of the audio on words timed already ({"words":
+// [{"word", "start", "end"}]}): ai-trns keeps their times, no alignment
+func (c *Client) CreateTimedSpeakersJob(audioURL, language string, words []byte, uid string) (string, error) {
+	return c.speakersJob(audioURL, language, uid, "words", "words.json", "application/json", words)
+}
+
+func (c *Client) speakersJob(audioURL, language, uid, field, file, contentType string, data []byte) (string, error) {
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
 	for k, v := range map[string]string{"url": audioURL, "lang": language, "paragraphs": "true", "uid": uid} {
@@ -128,13 +138,13 @@ func (c *Client) CreateSpeakersJob(audioURL, language, srt, uid string) (string,
 		}
 	}
 	part, err := w.CreatePart(map[string][]string{
-		"Content-Disposition": {`form-data; name="srt"; filename="cues.srt"`},
-		"Content-Type":        {"application/x-subrip"},
+		"Content-Disposition": {fmt.Sprintf(`form-data; name="%s"; filename="%s"`, field, file)},
+		"Content-Type":        {contentType},
 	})
 	if err != nil {
 		return "", err
 	}
-	if _, err := part.Write([]byte(srt)); err != nil {
+	if _, err := part.Write(data); err != nil {
 		return "", err
 	}
 	if err := w.Close(); err != nil {

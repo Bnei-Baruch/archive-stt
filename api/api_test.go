@@ -113,6 +113,12 @@ func (f *fakeAiTrns) CreateSpeakersJob(url, language, srt, uid string) (string, 
 	return "s1", nil
 }
 
+func (f *fakeAiTrns) CreateTimedSpeakersJob(url, language string, words []byte, uid string) (string, error) {
+	f.calls = append(f.calls, []string{"timed speakers", url, language, string(words), uid})
+	f.jobs["s1"] = &aitrns.Job{ID: "s1", Status: "running"}
+	return "s1", nil
+}
+
 func (f *fakeAiTrns) Job(id string) (*aitrns.Job, error) {
 	if f.down {
 		return nil, &aitrns.Error{}
@@ -593,15 +599,17 @@ func TestSpeakersAgainOnTheKeptWordsNoSTT(t *testing.T) {
 		[]interface{}{"speakers", "speakers", "pending", "AudioOr1", "stt", models.Jobs{Speakers: "s1"}})
 	check(t, []string{run.Data.WordsRun, run.Data.SttModel, run.Data.Batch},
 		[]string{first.ID, "whisper_trainer@abc123", "rabash"})
-	// only the speakers job, on the kept words as cues
+	// only the speakers job, on the kept words with their times
 	check(t, len(e.ai.calls), 1)
 	c := e.ai.calls[0]
 	check(t, []string{c[0], c[1], c[2], c[4]},
-		[]string{"speakers", "https://cdn.kabbalahmedia.info/AudioOr1", "he", "Unit0001"})
+		[]string{"timed speakers", "https://cdn.kabbalahmedia.info/AudioOr1", "he", "Unit0001"})
 	words, _ := e.p.Store.LoadWords("AudioOr1", first.ID)
-	if !strings.Contains(c[3], " --> ") || !strings.Contains(c[3], words.Words[0].Word) {
-		t.Fatalf("the kept words go as SRT: %q", c[3])
+	sent := new(models.Words)
+	if err := json.Unmarshal([]byte(c[3]), sent); err != nil {
+		t.Fatal(err)
 	}
+	check(t, sent, words)
 	// a second start while it runs is the same run
 	again := new(models.Run)
 	e.do("POST", "/cus/Unit0001/speakers", again)
