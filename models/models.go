@@ -25,6 +25,7 @@ type RunData struct {
 	Media            Media                  `json:"media"`
 	SttModel         string                 `json:"stt_model,omitempty"` // ai-trns words: whisper_trainer@<sha> or its local model
 	Batch            string                 `json:"batch,omitempty"`     // the process that started it (a list's name); "" -- by hand
+	WordsRun         string                 `json:"words_run,omitempty"` // kind speakers: the run whose words it took
 	Finished         string                 `json:"finished,omitempty"`
 	Stats            map[string]interface{} `json:"stats,omitempty"`
 }

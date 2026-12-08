@@ -17,7 +17,7 @@ const Version = 2
 //	  "transcript":   {"file_uid"} | null,        // the kmedia transcript (archive-unzip doc2html) it is built on
 //	  "run":          {"id", "created", "words_source": "stt" | "vtt", "source": "transcript" | "audio"},
 //	  "segmentation": {"rev", "source": "auto" | "human" | "migrated", "created"},
-//	  "paragraphs":   [{"i", "start", "end", "speaker", "text"?}], // speaker: rav | reader | student | null;
+//	  "paragraphs":   [{"i", "start", "end", "speaker", "text"?}], // speaker: rav | rabash | reader | student | null;
 //	                                                           // text: source "audio" only, from the run's words
 //	  "chapters":     [{"type", "title", "start", "end", "p_start", "p_end"}],
 //	  "stats":        {...}

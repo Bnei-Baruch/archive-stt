@@ -4,6 +4,8 @@
 // Before a start the server is asked about the lesson: ready -> listed as ok, not run again; pending -> waited
 // for. A lesson in the ok list is not even asked about. Force runs them all again; RedoSTT runs again those whose
 // ready markup has its words from the STT (the server takes checked subtitles where the lesson has them).
+// RedoSpeakers: a run of kind speakers on every lesson -- the speakers job again on its kept words, no STT (new
+// voice samples in ai-trns); a pending run is waited for.
 // Rebuild: no runs -- each lesson's segmentation is rebuilt on the server from its kept words (no ai-trns), one
 // request per lesson.
 package batch
@@ -31,13 +33,15 @@ type Runner struct {
 	Force      bool
 	RedoSTT    bool // a ready lesson whose words are from the STT is run again
 	Rebuild    bool // POST /cus/{uid}/rebuild instead of a run
-	Parallel   int
-	Poll       time.Duration
-	DryRun     bool
-	OKPath     string
-	FailedPath string
-	Out        io.Writer
-	HTTP       *http.Client
+	// POST /cus/{uid}/speakers instead of /markup: the speakers again on the kept words
+	RedoSpeakers bool
+	Parallel     int
+	Poll         time.Duration
+	DryRun       bool
+	OKPath       string
+	FailedPath   string
+	Out          io.Writer
+	HTTP         *http.Client
 	// Stop: no new starts, the started ones are waited for (the first Ctrl+C); Abort: leave at once (the second)
 	Stop, Abort <-chan struct{}
 
@@ -286,6 +290,13 @@ func (r *Runner) Prepare(uids []string) ([]string, error) {
 }
 
 func (r *Runner) startURL(uid string) string {
+	if r.RedoSpeakers {
+		q := url.Values{}
+		if r.Batch != "" {
+			q.Set("batch", r.Batch)
+		}
+		return r.Base + "/cus/" + uid + "/speakers?" + q.Encode()
+	}
 	q := url.Values{"force": {fmt.Sprint(r.Force)}}
 	if r.Language != "" {
 		q.Set("language", r.Language)
@@ -334,8 +345,8 @@ func (r *Runner) startNext(todo []string) ([]string, error) {
 		return todo, err
 	}
 	todo = todo[1:]
-	redo := r.RedoSTT && latest.WordsSource == "stt"
-	if code == http.StatusOK && !r.Force && !(redo && latest.Status == "ready") {
+	redo := r.RedoSpeakers || r.RedoSTT && latest.WordsSource == "stt"
+	if code == http.StatusOK && !r.Force && !(redo && latest.Status != "pending") {
 		switch latest.Status {
 		case "ready":
 			return todo, r.markOK(uid, "ready on the server already ("+latest.WordsSource+")")

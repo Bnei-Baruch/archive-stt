@@ -98,6 +98,37 @@ func (h *Handlers) Rebuild(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, out)
 }
 
+// RedoSpeakers: POST /cus/{uid}/speakers?run=&batch= -> 202 + the run: the speakers job again on a run's kept
+// words (run; "": the latest ready one), no STT; a pending run is returned as is
+func (h *Handlers) RedoSpeakers(w http.ResponseWriter, r *http.Request) {
+	author, ok := h.mayStart(w, r)
+	if !ok {
+		return
+	}
+	uid, ok := uidParam(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	batchName := strings.TrimSpace(q.Get("batch"))
+	if len(batchName) > 64 {
+		fail(w, http.StatusBadRequest, "batch: 64 characters at most")
+		return
+	}
+	run, err := h.Pipeline.RedoSpeakers(uid, q.Get("run"), author, batchName)
+	var se *pipeline.StartError
+	if errors.As(err, &se) {
+		fail(w, se.Status, se.Msg)
+		return
+	}
+	if err != nil {
+		internal(w, r, err)
+		return
+	}
+	w.Header().Set(cacheControl, fresh)
+	writeJSON(w, http.StatusAccepted, run)
+}
+
 // GetMarkup: GET /cus/{uid}/markup?rev= -> the markup document; 404 until a run is ready
 func (h *Handlers) GetMarkup(w http.ResponseWriter, r *http.Request) {
 	uid, ok := uidParam(w, r)

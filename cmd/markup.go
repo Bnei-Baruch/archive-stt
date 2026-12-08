@@ -24,7 +24,7 @@ var markupFlags struct {
 	language, ssh, url, ok, failed string
 	batch                          string
 	force, dryRun, noSSH           bool
-	rebuild, redoSTT               bool
+	rebuild, redoSTT, redoSpeakers bool
 	parallel, port                 int
 	poll                           time.Duration
 }
@@ -49,6 +49,8 @@ or else goes to the failed list (--failed, uid<TAB>error); a uid leaves it when 
 --parallel runs are kept in flight (default 1: the GPU is shared with ai-trns's other jobs and the live
 broadcast). --redo-stt runs again the ready lessons whose words are from the STT: the server takes the lesson's
 checked subtitles (MDB, made before 2027) where it has them -- give it the lessons that have them.
+--redo-speakers runs only the speakers again (ai-trns has new voice samples), on the words each lesson's latest
+ready run kept: no STT (lists: speakers-ok.txt, speakers-failed.txt).
 --rebuild starts no runs: each lesson's segmentation is rebuilt on the server from its kept words and
 diarization and its transcript in kmedia now, no ai-trns (lists: rebuild-ok.txt, rebuild-failed.txt).
 Ctrl+C stops starting new ones and waits for the started; a second Ctrl+C leaves them running on the
@@ -65,6 +67,7 @@ func init() {
 		"name without .txt; none for uids or stdin)")
 	f.BoolVar(&markupFlags.force, "force", false, "run again even if the markup is ready")
 	f.BoolVar(&markupFlags.redoSTT, "redo-stt", false, "run again the ready lessons whose words are from the STT")
+	f.BoolVar(&markupFlags.redoSpeakers, "redo-speakers", false, "the speakers again on the kept words, no STT")
 	f.BoolVar(&markupFlags.rebuild, "rebuild", false, "rebuild the segmentation from the kept words, no runs")
 	f.IntVar(&markupFlags.parallel, "parallel", 1, "runs in flight at once")
 	f.DurationVar(&markupFlags.poll, "poll", 20*time.Second, "between status checks")
@@ -73,10 +76,10 @@ func init() {
 	f.IntVar(&markupFlags.port, "port", 8771, "the local end of the tunnel")
 	f.BoolVar(&markupFlags.noSSH, "no-ssh", false, "no tunnel: call --url directly")
 	f.StringVar(&markupFlags.url, "url", "", "the service (default: the tunnel, http://127.0.0.1:PORT)")
-	f.StringVar(&markupFlags.ok, "ok", "", "lessons done: a uid per line, appended (default: markup-ok.txt, "+
-		"rebuild-ok.txt with --rebuild)")
-	f.StringVar(&markupFlags.failed, "failed", "", "lessons that failed: uid<TAB>error (default: markup-failed.txt, "+
-		"rebuild-failed.txt with --rebuild)")
+	f.StringVar(&markupFlags.ok, "ok", "", "lessons done: a uid per line, appended (default: markup-ok.txt; "+
+		"rebuild-ok.txt, speakers-ok.txt with --rebuild, --redo-speakers)")
+	f.StringVar(&markupFlags.failed, "failed", "", "lessons that failed: uid<TAB>error (default: markup-failed.txt; "+
+		"rebuild-failed.txt, speakers-failed.txt with --rebuild, --redo-speakers)")
 	viper.SetDefault("markup.ssh", "")
 }
 
@@ -135,9 +138,15 @@ func markupFn(cmd *cobra.Command, args []string) {
 	if fl.rebuild && (fl.force || fl.redoSTT || fl.language != "") {
 		fatal("--rebuild: without --force, --redo-stt and --language")
 	}
+	if fl.redoSpeakers && (fl.rebuild || fl.force || fl.redoSTT || fl.language != "") {
+		fatal("--redo-speakers: without --rebuild, --force, --redo-stt and --language")
+	}
 	list := "markup"
-	if fl.rebuild {
+	switch {
+	case fl.rebuild:
 		list = "rebuild"
+	case fl.redoSpeakers:
+		list = "speakers"
 	}
 	if fl.ok == "" {
 		fl.ok = list + "-ok.txt"
@@ -166,7 +175,7 @@ func markupFn(cmd *cobra.Command, args []string) {
 
 	stop, abort := make(chan struct{}), make(chan struct{})
 	r := &batch.Runner{Base: base, StatusBase: base, Language: fl.language, Batch: fl.batch, Force: fl.force,
-		RedoSTT: fl.redoSTT, Rebuild: fl.rebuild, Parallel: fl.parallel,
+		RedoSTT: fl.redoSTT, RedoSpeakers: fl.redoSpeakers, Rebuild: fl.rebuild, Parallel: fl.parallel,
 		Poll: fl.poll, DryRun: fl.dryRun, OKPath: fl.ok, FailedPath: fl.failed, Out: os.Stdout, HTTP: client,
 		Stop: stop, Abort: abort}
 	todo, err := r.Prepare(uids)

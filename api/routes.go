@@ -3,6 +3,8 @@
 //	POST /cus/{uid}/markup?language=&force=false   a first run -> 202 + the run   (X-API-Key if keys are set, else from this host only)
 //	POST /cus/{uid}/rebuild?run=                   a new revision auto from a run's kept words and diarization
 //	                                               and the transcript now, no ai-trns -> 201 (200 if unchanged)
+//	POST /cus/{uid}/speakers?run=&batch=          the speakers again (new voice samples) on a run's kept words, no
+//	                                               STT: a run of kind speakers -> 202 + the run
 //	GET  /cus/{uid}/markup?rev=                    the markup document, public; 404 until a run is ready
 //	GET  /cus/{uid}/timecode?lang=                 the time of every word of the transcript: paragraphs[p][w] --
 //	                                               the w-th word (by whitespace) of the p-th <p> of its doc2html;
@@ -48,6 +50,7 @@ func Handler(h *Handlers) http.Handler {
 	mux.HandleFunc("POST /cus/{uid}/markup", h.StartMarkup)
 	mux.HandleFunc("GET /cus/{uid}/markup", h.GetMarkup)
 	mux.HandleFunc("POST /cus/{uid}/rebuild", h.Rebuild)
+	mux.HandleFunc("POST /cus/{uid}/speakers", h.RedoSpeakers)
 	mux.HandleFunc("GET /cus/{uid}/timecode", h.GetTimecode)
 	mux.HandleFunc("GET /cus/{uid}/locate", h.GetLocate)
 	mux.HandleFunc("GET /cus/{uid}/text", h.GetText)

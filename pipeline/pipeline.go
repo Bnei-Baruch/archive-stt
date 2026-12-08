@@ -31,6 +31,7 @@ import (
 type AiTrns interface {
 	CreateWordsJob(audioURL, language string) (string, error)
 	CreateSpeakersJob(audioURL, language, srt, uid string) (string, error)
+	CreateTimedSpeakersJob(audioURL, language string, words []byte, uid string) (string, error)
 	Job(id string) (*aitrns.Job, error)
 	Result(id, format string) ([]byte, error)
 }
@@ -371,6 +372,55 @@ func (p *Pipeline) Start(uid, language string, force bool, author, batch string)
 		return nil, err
 	}
 	slog.Info("run started", "uid", uid, "id", run.ID, "words", wordsSource, "stage", stage)
+	return run, nil
+}
+
+// RedoSpeakers starts a run of kind speakers: the speakers job again (on the voice samples ai-trns has now) on the
+// kept words of a run (runID; "": the lesson's latest ready one), timed already -- no STT, and ai-trns keeps their
+// times (no alignment). The run takes that run's file, words source and STT model. A pending run is returned as is.
+func (p *Pipeline) RedoSpeakers(uid, runID, author, batch string) (*models.Run, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	run, err := p.sync(uid)
+	if err != nil {
+		return nil, err
+	}
+	if run != nil && run.Status == common.StatusPending {
+		return run, nil
+	}
+	base, err := p.rebuildRun(uid, runID)
+	if err != nil {
+		return nil, err
+	}
+	words, err := p.Store.LoadWords(base.FileUID, base.ID)
+	if err != nil {
+		return nil, &StartError{409, fmt.Sprintf("run %s: no words kept: %v", base.ID, err)}
+	}
+	if len(words.Words) == 0 {
+		return nil, &StartError{409, fmt.Sprintf("run %s: no words", base.ID)}
+	}
+	b, err := json.Marshal(words)
+	if err != nil {
+		return nil, err
+	}
+	jobID, err := p.AiTrns.CreateTimedSpeakersJob(base.Data.AudioURL, base.Language, b, uid)
+	if err != nil {
+		return nil, &StartError{502, err.Error()}
+	}
+	run = &models.Run{
+		ID: newID(), CuUID: uid, Kind: common.RunKindSpeakers, Language: base.Language, FileUID: base.FileUID,
+		Stage: common.StageSpeakers, Status: common.StatusPending, WordsSource: base.WordsSource,
+		VttFileUID: base.VttFileUID, Jobs: models.Jobs{Speakers: jobID}, Created: utils.Now(),
+		Data: models.RunData{AudioURL: base.Data.AudioURL, OriginalLanguage: base.Data.OriginalLanguage,
+			Media: base.Data.Media, SttModel: base.Data.SttModel, Batch: batch, WordsRun: base.ID},
+	}
+	if author != "" {
+		run.Author = &author
+	}
+	if err := p.Store.SaveRun(run); err != nil {
+		return nil, err
+	}
+	slog.Info("speakers run started", "uid", uid, "id", run.ID, "words_run", base.ID, "words", len(words.Words))
 	return run, nil
 }
 
