@@ -6,6 +6,7 @@
 package pipeline
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -15,12 +16,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Bnei-Baruch/archive-stt/aitrns"
 	"github.com/Bnei-Baruch/archive-stt/common"
 	"github.com/Bnei-Baruch/archive-stt/kmedia"
 	"github.com/Bnei-Baruch/archive-stt/markup"
 	"github.com/Bnei-Baruch/archive-stt/models"
+	"github.com/Bnei-Baruch/archive-stt/recorded"
 	"github.com/Bnei-Baruch/archive-stt/search"
 	"github.com/Bnei-Baruch/archive-stt/store"
 	"github.com/Bnei-Baruch/archive-stt/subtitles"
@@ -30,8 +33,8 @@ import (
 // AiTrns is what a run needs of ai-trns (aitrns.Client)
 type AiTrns interface {
 	CreateWordsJob(audioURL, language string) (string, error)
-	CreateSpeakersJob(audioURL, language, srt, uid string) (string, error)
-	CreateTimedSpeakersJob(audioURL, language string, words []byte, uid string) (string, error)
+	CreateSpeakersJob(audioURL, language, srt, uid string, recorded [][2]float64) (string, error)
+	CreateTimedSpeakersJob(audioURL, language string, words []byte, uid string, recorded [][2]float64) (string, error)
 	Job(id string) (*aitrns.Job, error)
 	Result(id, format string) ([]byte, error)
 }
@@ -39,6 +42,7 @@ type AiTrns interface {
 // Kmedia is what a run needs of kmedia (kmedia.Client)
 type Kmedia interface {
 	FetchUnit(uid string) (*kmedia.Unit, error)
+	UnitName(uid, language string) (string, error)
 	FetchTranscriptHTML(fileID string) (string, error)
 	FetchFile(fileID string) ([]byte, error)
 	AudioURL(fileID string) string
@@ -54,8 +58,15 @@ type Pipeline struct {
 	AiTrns    AiTrns
 	Kmedia    Kmedia
 	Subtitles Subtitles // nil: no MDB, the words always come from the STT
-	mu        sync.Mutex
-	indices   search.Cache // the transcripts' words for Locate, by transcript and run
+	// Recorded matches a lesson marked "(מוקלט מתאריך …)" with the lesson parts of that date (recorded.Find); nil:
+	// not done, the speakers job never waits
+	Recorded func(ctx context.Context, uid, language, audioURL, date string) (*models.Recorded, error)
+	mu       sync.Mutex
+	rmu      sync.Mutex                  // the matching in the background: by run id
+	rRunning map[string]bool             // started
+	rFound   map[string]*models.Recorded // done, not taken into its run yet
+	rOne     sync.Mutex                  // one matching at a time: two lessons' sound in memory each
+	indices  search.Cache                // the transcripts' words for Locate, by transcript and run
 }
 
 // StartError is a run that could not start: Status is the HTTP status to answer with
@@ -176,7 +187,7 @@ func (p *Pipeline) advance(run models.Run) (*models.Run, error) {
 		if failure != "" {
 			return failed(run, "transcription: "+failure), nil
 		}
-		if j == nil {
+		if j == nil || !p.recordedReady(&run) {
 			return &run, nil
 		}
 		srt, err := p.AiTrns.Result(j.ID, "srt")
@@ -189,11 +200,23 @@ func (p *Pipeline) advance(run models.Run) (*models.Run, error) {
 		if !strings.Contains(string(srt), "-->") { // a song, music, silence: nothing for the speakers job
 			return failed(run, NoSpeech), nil
 		}
-		id, err := p.AiTrns.CreateSpeakersJob(run.Data.AudioURL, run.Language, string(srt), run.CuUID)
+		id, err := p.AiTrns.CreateSpeakersJob(run.Data.AudioURL, run.Language, string(srt), run.CuUID,
+			run.Data.Recorded.SpansOrNil())
 		if err != nil {
 			return nil, err
 		}
 		run.Stage, run.Jobs.Speakers = common.StageSpeakers, id
+		return &run, nil
+	}
+	if run.Jobs.Speakers == "" && run.Data.Recorded != nil { // waits for the recording's match (Start, RedoSpeakers)
+		if !p.recordedReady(&run) {
+			return &run, nil
+		}
+		id, err := p.delayedSpeakersJob(run)
+		if err != nil {
+			return nil, err
+		}
+		run.Jobs.Speakers = id
 		return &run, nil
 	}
 	j, failure, err := p.jobDone(run.Jobs.Speakers)
@@ -343,9 +366,12 @@ func (p *Pipeline) Start(uid, language string, force bool, author, batch string)
 		return nil, err
 	}
 	stage, wordsSource, jobs := common.StageWords, common.WordsSourceSTT, models.Jobs{}
+	mark := p.recordedMark(uid)
 	if srt != "" { // the words are the subtitles': only the speakers job, which times them on the audio
 		stage, wordsSource = common.StageSpeakers, common.WordsSourceVTT
-		jobs.Speakers, err = p.AiTrns.CreateSpeakersJob(audioURL, language, srt, uid)
+		if mark == nil { // else once the recording is matched (advance)
+			jobs.Speakers, err = p.AiTrns.CreateSpeakersJob(audioURL, language, srt, uid, nil)
+		}
 	} else {
 		jobs.Words, err = p.AiTrns.CreateWordsJob(audioURL, language)
 	}
@@ -360,7 +386,7 @@ func (p *Pipeline) Start(uid, language string, force bool, author, batch string)
 		ID: newID(), CuUID: uid, Kind: common.RunKindFirst, Language: language, FileUID: audio.ID,
 		Stage: stage, Status: common.StatusPending, WordsSource: wordsSource, Jobs: jobs, Created: utils.Now(),
 		Data: models.RunData{AudioURL: audioURL, OriginalLanguage: original, Batch: batch,
-			Media: models.Media{FileUID: audio.ID, DurationS: duration}},
+			Media: models.Media{FileUID: audio.ID, DurationS: duration}, Recorded: mark},
 	}
 	if author != "" {
 		run.Author = &author
@@ -403,16 +429,18 @@ func (p *Pipeline) RedoSpeakers(uid, runID, author, batch string) (*models.Run, 
 	if err != nil {
 		return nil, err
 	}
-	jobID, err := p.AiTrns.CreateTimedSpeakersJob(base.Data.AudioURL, base.Language, b, uid)
-	if err != nil {
-		return nil, &StartError{502, err.Error()}
+	mark, jobID := p.recordedMark(uid), ""
+	if mark == nil { // else once the recording is matched (advance)
+		if jobID, err = p.AiTrns.CreateTimedSpeakersJob(base.Data.AudioURL, base.Language, b, uid, nil); err != nil {
+			return nil, &StartError{502, err.Error()}
+		}
 	}
 	run = &models.Run{
 		ID: newID(), CuUID: uid, Kind: common.RunKindSpeakers, Language: base.Language, FileUID: base.FileUID,
 		Stage: common.StageSpeakers, Status: common.StatusPending, WordsSource: base.WordsSource,
 		VttFileUID: base.VttFileUID, Jobs: models.Jobs{Speakers: jobID}, Created: utils.Now(),
 		Data: models.RunData{AudioURL: base.Data.AudioURL, OriginalLanguage: base.Data.OriginalLanguage,
-			Media: base.Data.Media, SttModel: base.Data.SttModel, Batch: batch, WordsRun: base.ID},
+			Media: base.Data.Media, SttModel: base.Data.SttModel, Batch: batch, WordsRun: base.ID, Recorded: mark},
 	}
 	if author != "" {
 		run.Author = &author
@@ -894,4 +922,95 @@ func (p *Pipeline) Content(uid, language string) (string, bool, error) {
 		}
 	}
 	return strings.Join(out, "\n\n"), true, nil
+}
+
+// RecordedTimeout bounds one match of a recorded lesson with its candidates
+const RecordedTimeout = 20 * time.Minute
+
+// recordedMark is, at a run's start, the Recorded to match if the lesson's name has the mark "(מוקלט מתאריך …)";
+// nil without it, without p.Recorded, or if kmedia does not answer (the run goes on as before)
+func (p *Pipeline) recordedMark(uid string) *models.Recorded {
+	if p.Recorded == nil {
+		return nil
+	}
+	name, err := p.Kmedia.UnitName(uid, recorded.Language)
+	if err != nil {
+		slog.Warn("recorded: no name", "uid", uid, "err", err)
+		return nil
+	}
+	date, ok := recorded.Date(name)
+	if !ok {
+		return nil
+	}
+	return &models.Recorded{Date: date}
+}
+
+// recordedReady: can the run's speakers job start -- no mark, or the recording matched (the answer is put into
+// run.Data). Else the match is started in the background (again after a restart) and the run waits
+func (p *Pipeline) recordedReady(run *models.Run) bool {
+	r := run.Data.Recorded
+	if r == nil || r.Done || p.Recorded == nil {
+		return true
+	}
+	p.rmu.Lock()
+	defer p.rmu.Unlock()
+	if found, ok := p.rFound[run.ID]; ok {
+		delete(p.rFound, run.ID)
+		run.Data.Recorded = found
+		return true
+	}
+	if p.rRunning == nil {
+		p.rRunning, p.rFound = map[string]bool{}, map[string]*models.Recorded{}
+	}
+	if !p.rRunning[run.ID] {
+		p.rRunning[run.ID] = true
+		go p.matchRecorded(*run)
+	}
+	return false
+}
+
+// matchRecorded matches the run's lesson with the lessons of its mark's date; a failure is kept as the answer
+// (Error): the speakers job then goes without spans, as for a lesson with no mark
+func (p *Pipeline) matchRecorded(run models.Run) {
+	p.rOne.Lock()
+	ctx, cancel := context.WithTimeout(context.Background(), RecordedTimeout)
+	t0 := time.Now()
+	found, err := p.Recorded(ctx, run.CuUID, run.Language, run.Data.AudioURL, run.Data.Recorded.Date)
+	cancel()
+	p.rOne.Unlock()
+	if err != nil {
+		found = &models.Recorded{Date: run.Data.Recorded.Date, Error: "matching: " + err.Error()}
+	}
+	found.Done = true
+	slog.Info("recorded matched", "uid", run.CuUID, "date", found.Date, "source", found.Source,
+		"spans", found.Spans, "error", found.Error, "took", time.Since(t0).Round(time.Second))
+	p.rmu.Lock()
+	p.rFound[run.ID] = found
+	delete(p.rRunning, run.ID)
+	p.rmu.Unlock()
+}
+
+// delayedSpeakersJob is the speakers job a run started without, waiting for the recording's match: on the words of
+// the run it redoes (RedoSpeakers) or on the lesson's checked subtitles (Start)
+func (p *Pipeline) delayedSpeakersJob(run models.Run) (string, error) {
+	spans := run.Data.Recorded.SpansOrNil()
+	if run.Kind == common.RunKindSpeakers {
+		words, err := p.Store.LoadWords(run.FileUID, run.Data.WordsRun)
+		if err != nil {
+			return "", fmt.Errorf("run %s: no words kept: %w", run.Data.WordsRun, err)
+		}
+		b, err := json.Marshal(words)
+		if err != nil {
+			return "", err
+		}
+		return p.AiTrns.CreateTimedSpeakersJob(run.Data.AudioURL, run.Language, b, run.CuUID, spans)
+	}
+	_, srt, err := p.checkedSubtitles(run.CuUID, run.Language)
+	if err != nil {
+		return "", err
+	}
+	if srt == "" {
+		return "", fmt.Errorf("the lesson's checked subtitles are gone")
+	}
+	return p.AiTrns.CreateSpeakersJob(run.Data.AudioURL, run.Language, srt, run.CuUID, spans)
 }

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"syscall"
 	"time"
@@ -15,9 +16,12 @@ import (
 
 	"github.com/Bnei-Baruch/archive-stt/aitrns"
 	"github.com/Bnei-Baruch/archive-stt/api"
+	"github.com/Bnei-Baruch/archive-stt/audiomatch"
 	"github.com/Bnei-Baruch/archive-stt/kmedia"
 	"github.com/Bnei-Baruch/archive-stt/mdb"
+	"github.com/Bnei-Baruch/archive-stt/models"
 	"github.com/Bnei-Baruch/archive-stt/pipeline"
+	"github.com/Bnei-Baruch/archive-stt/recorded"
 	"github.com/Bnei-Baruch/archive-stt/store"
 	"github.com/Bnei-Baruch/archive-stt/utils"
 	"github.com/Bnei-Baruch/archive-stt/version"
@@ -39,10 +43,19 @@ func NewPipeline() (*pipeline.Pipeline, error) {
 	if err != nil {
 		return nil, err
 	}
+	km := kmedia.New(viper.GetString("kmedia.url"), viper.GetString("kmedia.cdn-url"), viper.GetDuration("kmedia.timeout"))
 	p := &pipeline.Pipeline{
 		Store:  s,
 		AiTrns: aitrns.New(viper.GetString("ai-trns.url"), viper.GetString("ai-trns.key"), viper.GetDuration("ai-trns.timeout")),
-		Kmedia: kmedia.New(viper.GetString("kmedia.url"), viper.GetString("kmedia.cdn-url"), viper.GetDuration("kmedia.timeout")),
+		Kmedia: km,
+	}
+	// a lesson that plays an earlier one: matched by sound (ffmpeg decodes it), its hosts named by ai-trns
+	if _, err := exec.LookPath("ffmpeg"); err == nil {
+		p.Recorded = func(ctx context.Context, uid, language, audioURL, date string) (*models.Recorded, error) {
+			return recorded.Find(ctx, km, audiomatch.Decode, uid, language, audioURL, date)
+		}
+	} else {
+		slog.Warn("no ffmpeg: lessons marked recorded are not matched with the earlier lesson (no hosts)")
 	}
 	if u := viper.GetString("mdb.url"); u != "" {
 		m, err := mdb.Open(u)

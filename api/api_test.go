@@ -104,8 +104,17 @@ func (f *fakeAiTrns) CreateWordsJob(url, language string) (string, error) {
 	return "w1", nil
 }
 
-func (f *fakeAiTrns) CreateSpeakersJob(url, language, srt, uid string) (string, error) {
-	f.calls = append(f.calls, []string{"speakers", url, language, srt, uid})
+// spansArg: the recorded spans sent, as one more string of the call (none: nothing appended)
+func spansArg(call []string, recorded [][2]float64) []string {
+	if recorded == nil {
+		return call
+	}
+	b, _ := json.Marshal(recorded)
+	return append(call, string(b))
+}
+
+func (f *fakeAiTrns) CreateSpeakersJob(url, language, srt, uid string, recorded [][2]float64) (string, error) {
+	f.calls = append(f.calls, spansArg([]string{"speakers", url, language, srt, uid}, recorded))
 	if f.refuse != nil {
 		return "", f.refuse
 	}
@@ -113,8 +122,9 @@ func (f *fakeAiTrns) CreateSpeakersJob(url, language, srt, uid string) (string, 
 	return "s1", nil
 }
 
-func (f *fakeAiTrns) CreateTimedSpeakersJob(url, language string, words []byte, uid string) (string, error) {
-	f.calls = append(f.calls, []string{"timed speakers", url, language, string(words), uid})
+func (f *fakeAiTrns) CreateTimedSpeakersJob(url, language string, words []byte, uid string,
+	recorded [][2]float64) (string, error) {
+	f.calls = append(f.calls, spansArg([]string{"timed speakers", url, language, string(words), uid}, recorded))
 	f.jobs["s1"] = &aitrns.Job{ID: "s1", Status: "running"}
 	return "s1", nil
 }
@@ -148,6 +158,7 @@ func (f *fakeAiTrns) Result(id, format string) ([]byte, error) {
 
 type fakeKmedia struct {
 	unit       *kmedia.Unit
+	name       string            // the unit's Hebrew name
 	noDoc      bool              // the transcript cannot be had
 	transcript string            // its HTML ("": that of paras)
 	files      map[string]string // the CDN
@@ -158,6 +169,13 @@ func (k *fakeKmedia) FetchUnit(uid string) (*kmedia.Unit, error) {
 		return nil, kmedia.ErrNotFound
 	}
 	return k.unit, nil
+}
+
+func (k *fakeKmedia) UnitName(uid, language string) (string, error) {
+	if uid != "Unit0001" {
+		return "", kmedia.ErrNotFound
+	}
+	return k.name, nil
 }
 
 func (k *fakeKmedia) FetchTranscriptHTML(string) (string, error) {
