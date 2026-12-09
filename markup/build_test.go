@@ -192,6 +192,21 @@ func TestRabashAnswersAQuestionInHisRecording(t *testing.T) {
 	eq(t, speaker(seg.Paragraphs[0]), "rabash")
 }
 
+// A lesson that plays a recording: the hosts open it, the recording (the Rav, a student of then), a host again
+func TestTheHostsTalkIsAChapterOfItsOwn(t *testing.T) {
+	ps, words := dps(dp("מנחה 1", false, 0, 30, "שלום"), dp("מנחה 2", false, 30, 50, "נשמע את הרב"),
+		dp("הרב", false, 50, 300, "הסבר"), dp("תלמיד", false, 300, 305, "למה?"), dp("הרב", false, 305, 400, "כי"),
+		dp("מנחה 2", false, 400, 450, "מה שמענו"), dp("הרב", false, 450, 600, "עוד"))
+	seg := FromAudio(ps, words, 600)
+	var got []span
+	for _, c := range seg.Chapters {
+		got = append(got, span{c.Type, c.PStart, c.PEnd})
+	}
+	eq(t, got, []span{{"other", 0, 1}, {"other", 2, 2}, {"qa", 3, 4}, {"other", 5, 5}, {"other", 6, 6}})
+	eq(t, []string{speaker(seg.Paragraphs[0]), speaker(seg.Paragraphs[1]), speaker(seg.Paragraphs[5])},
+		[]string{"host1", "host2", "host2"})
+}
+
 func TestBuildFallsBackToTheAudioWithoutMarks(t *testing.T) {
 	ps, words := dps(dp("הרב", false, 0, 5, "שלום"))
 	seg := Build(ps, words, "<p>בלי סימנים</p>", 10)
@@ -239,6 +254,8 @@ func TestSpeakerRolesFromAiTrns(t *testing.T) {
 	eq(t, Role(models.DiarizeParagraph{Label: "Rabash", Speaker: "Rabash"}), "rabash")
 	eq(t, Role(models.DiarizeParagraph{Label: "תלמיד", Speaker: "SPEAKER_03"}), "student")
 	eq(t, Role(models.DiarizeParagraph{Speaker: "SPEAKER_03"}), "student")
+	eq(t, Role(models.DiarizeParagraph{Label: "מנחה 1", Speaker: "Host1"}), "host1")
+	eq(t, Role(models.DiarizeParagraph{Speaker: "Host2"}), "host2")
 	eq(t, Role(models.DiarizeParagraph{}), "")
 }
 

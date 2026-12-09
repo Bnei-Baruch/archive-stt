@@ -40,9 +40,11 @@ import (
 // themselves. Any other voice is a student.
 var Roles = map[string]string{
 	"Rav": common.RoleRav, "Rabash": common.RoleRabash, "Reader": common.RoleReader,
+	"Host1": common.RoleHost1, "Host2": common.RoleHost2,
 	"הרב": common.RoleRav, "רב״ש": common.RoleRabash, "קריין": common.RoleReader, "תלמיד": common.RoleStudent,
+	"מנחה 1": common.RoleHost1, "מנחה 2": common.RoleHost2,
 	common.RoleRav: common.RoleRav, common.RoleRabash: common.RoleRabash, common.RoleReader: common.RoleReader,
-	common.RoleStudent: common.RoleStudent,
+	common.RoleStudent: common.RoleStudent, common.RoleHost1: common.RoleHost1, common.RoleHost2: common.RoleHost2,
 }
 
 // Role is the role code of an ai-trns paragraph's speaker, by its label (then its raw id); "" if it has neither
@@ -450,12 +452,14 @@ func FromTranscript(paras []string, words []HeardWord, duration float64) *models
 }
 
 // FromAudio is the segmentation from the diarize paragraphs alone: reading by the `reading` flag, the Rav after
-// it commentary, a student's turn opens a question; titles from the words
+// it commentary, a student's turn opens a question; the hosts' talk (a lesson that plays a recording) is a chapter
+// "other" of its own, and the teacher after it opens another; titles from the words
 func FromAudio(ps []models.DiarizeParagraph, words []models.Word, duration float64) *models.SegmentationData {
 	texts := Split(diarizeStarts(ps), words)
 	paragraphs := make([]models.Paragraph, 0, len(ps))
 	var chapters []chapter
-	cur := -1 // index into chapters
+	cur := -1                // index into chapters
+	byHost := map[int]bool{} // chapters a host opened
 	for i, p := range ps {
 		label := Role(p)
 		paragraphs = append(paragraphs, models.Paragraph{I: i, Start: round2(p.Start), End: round2(p.End),
@@ -466,11 +470,17 @@ func FromAudio(ps []models.DiarizeParagraph, words []models.Word, duration float
 			if cur < 0 || chapters[cur].Type != "reading" {
 				kind = "reading"
 			}
+		case common.IsHost(label):
+			if cur < 0 || !byHost[cur] {
+				kind = "other"
+			}
 		case label == common.RoleStudent:
 			// a new question unless it is a follow-up in a question the teacher has not answered yet
 			if cur < 0 || chapters[cur].Type != "qa" || ravAnswered(ps, chapters[cur].PStart, i) {
 				kind = "qa"
 			}
+		case common.IsTeacher(label) && cur >= 0 && byHost[cur]: // the recording goes on after the hosts
+			kind = "other"
 		case cur >= 0 && chapters[cur].Type == "reading":
 			kind = "commentary"
 		case cur < 0:
@@ -483,6 +493,7 @@ func FromAudio(ps []models.DiarizeParagraph, words []models.Word, duration float
 			}
 			chapters = append(chapters, chapter{Type: kind, Title: t, PStart: i, PEnd: i})
 			cur = len(chapters) - 1
+			byHost[cur] = common.IsHost(label)
 		}
 		chapters[cur].PEnd = i
 	}

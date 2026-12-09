@@ -7,10 +7,17 @@ const (
 	RoleRabash  = "rabash" // recordings of Rabash (ai-trns knows his voice: speaker "Rabash")
 	RoleReader  = "reader"
 	RoleStudent = "student"
+	// the hosts of a lesson that plays a recording of an earlier one (ai-trns Host1 / Host2, package recorded),
+	// told apart in the order they first speak
+	RoleHost1 = "host1"
+	RoleHost2 = "host2"
 )
 
 // IsTeacher: the one who gives the lesson -- the Rav or, in his recordings, Rabash
 func IsTeacher(role string) bool { return role == RoleRav || role == RoleRabash }
+
+// IsHost: a host of a lesson that plays a recording
+func IsHost(role string) bool { return role == RoleHost1 || role == RoleHost2 }
 
 // Run kinds
 const (
