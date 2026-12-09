@@ -162,3 +162,34 @@ func TestDecode(t *testing.T) {
 		t.Fatal("no file: an error")
 	}
 }
+
+// A lesson that plays a recording: two minutes of hosts, then 3 minutes of the earlier lesson, hosts again; the
+// lesson is longer than the part of the earlier one it plays, and the recording is under half of it
+func TestSharedFindsTheRecordingWhereverItIs(t *testing.T) {
+	earlier := speechLike(240, 11)
+	lesson := concat(speechLike(120, 12), seconds(earlier, 30, 210), speechLike(260, 13))
+	if Locate(lesson, earlier, nil) != nil {
+		t.Fatal("Locate: the lesson is longer than the earlier one")
+	}
+	m := Shared(lesson, earlier, nil)
+	if len(m.Pieces) != 1 {
+		t.Fatalf("%+v", m)
+	}
+	p := m.Pieces[0]
+	if math.Abs(p.ClipStart-120) > 0.15 || math.Abs(p.ClipEnd-300) > 0.15 || math.Abs(p.Start-30) > 0.15 || !p.Fine {
+		t.Fatalf("%+v, want 120-300 in the lesson, from 30 of the earlier one", p)
+	}
+	if !Probe(Feature(lesson), Feature(earlier)) {
+		t.Fatal("Probe: they share 3 minutes")
+	}
+}
+
+func TestSharedAndProbeOnOtherSound(t *testing.T) {
+	m := Shared(speechLike(300, 14), speechLike(200, 15), nil)
+	if len(m.Pieces) != 0 {
+		t.Fatalf("%+v", m)
+	}
+	if Probe(Feature(speechLike(300, 14)), Feature(speechLike(200, 15))) {
+		t.Fatal("Probe: nothing shared")
+	}
+}

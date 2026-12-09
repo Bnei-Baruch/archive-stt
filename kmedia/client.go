@@ -33,6 +33,8 @@ type File struct {
 
 type Unit struct {
 	ID               string  `json:"id"`
+	Name             string  `json:"name"`      // in the language asked for (UnitName, LessonParts)
+	FilmDate         string  `json:"film_date"` // 2006-01-02
 	Duration         float64 `json:"duration"`
 	OriginalLanguage string  `json:"original_language"`
 	Files            []File  `json:"files"`
@@ -82,6 +84,39 @@ func (c *Client) FetchUnit(uid string) (*Unit, error) {
 	}
 	u := new(Unit)
 	return u, json.Unmarshal(b, u)
+}
+
+// UnitName is the unit's name in language ("" if it has none in it); ErrNotFound if kmedia has no such unit
+func (c *Client) UnitName(uid, language string) (string, error) {
+	b, status, err := c.get(c.URL+"/backend/content_units/"+url.PathEscape(uid)+"?language="+url.QueryEscape(language), 0)
+	if err != nil {
+		return "", err
+	}
+	if status == http.StatusNotFound {
+		return "", ErrNotFound
+	}
+	if status >= 400 {
+		return "", fmt.Errorf("kmedia: %d", status)
+	}
+	var u Unit
+	return u.Name, json.Unmarshal(b, &u)
+}
+
+// LessonParts are the lesson parts filmed on date (2006-01-02) with their files, names in language
+func (c *Client) LessonParts(date, language string) ([]Unit, error) {
+	q := url.Values{"content_type": {"LESSON_PART"}, "start_date": {date}, "end_date": {date}, "page_size": {"100"},
+		"with_files": {"true"}, "language": {language}}
+	b, status, err := c.get(c.URL+"/backend/content_units?"+q.Encode(), 0)
+	if err != nil {
+		return nil, err
+	}
+	if status >= 400 {
+		return nil, fmt.Errorf("kmedia: %d", status)
+	}
+	var page struct {
+		Units []Unit `json:"content_units"`
+	}
+	return page.Units, json.Unmarshal(b, &page)
 }
 
 // FetchTranscriptHTML is the transcript file as kmedia shows it

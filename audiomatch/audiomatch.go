@@ -56,6 +56,12 @@ const (
 	MaxFull      = 6   // windows looked for in the whole lesson before giving up the anchor
 	NearS        = 600.0
 	SameS        = 0.3 // windows whose offsets differ less are one piece
+	// SharedWindows: Shared's pieces are at least this many windows in a row at one offset, or one SureScore window:
+	// a lesson's own speech scores up to 0.83 in a single window somewhere in another lesson of the same hall
+	// (69tFaC6L's hosts against 7ACGV64y)
+	SharedWindows = 2
+	// ProbeEveryS: Probe looks for one window this often
+	ProbeEveryS = 60.0
 )
 
 // Piece is a piece of the lesson in the clip: where in the clip, where in the lesson (seconds)
@@ -600,8 +606,88 @@ func Locate(clip, lesson []float32, lessonFeatures *Features) *Match {
 			groups = append(groups, &group{a: w.a, b: w.b, off: off, scores: [][2]float64{{score, frames}}})
 		}
 	}
+	if m := assemble(cf, rf, clip, lesson, groups); m != nil {
+		return m
+	}
+	return none
+}
+
+// Shared is every piece of the lesson's sound in the clip, wherever in either: each window of the clip looked for in
+// the whole lesson (first at the offset of the piece before it), no anchor, the clip may be the longer one. For a
+// lesson that plays a recording of an earlier one (archive-stt recorded): the recording may start after minutes of
+// the hosts and be any share of the lesson. nil if either is too short; Found is not asked of it.
+func Shared(clip, lesson []float32, lessonFeatures *Features) *Match {
+	if len(clip) < Win || len(lesson) < Win {
+		return nil
+	}
+	cf := Feature(clip)
+	rf := lessonFeatures
+	if rf == nil {
+		rf = Feature(lesson)
+	}
+	var groups []*group
+	same := int(SameS * FPS)
+	for _, w := range windows(cf.N) {
+		off, score := 0, -1.0
+		if k := len(groups); k > 0 {
+			off, score = find(rf, cf, w.a, w.b, w.a+groups[k-1].off-same, w.b+groups[k-1].off+same)
+		}
+		if score < MinScore {
+			off, score = find(rf, cf, w.a, w.b, 0, -1)
+		}
+		if score < MinScore {
+			continue
+		}
+		frames := float64(w.b - w.a)
+		if k := len(groups); k > 0 && groups[k-1].b == w.a && abs(off-groups[k-1].off) <= same {
+			g := groups[k-1]
+			g.b = w.b
+			g.scores = append(g.scores, [2]float64{score, frames})
+		} else {
+			groups = append(groups, &group{a: w.a, b: w.b, off: off, scores: [][2]float64{{score, frames}}})
+		}
+	}
+	kept := groups[:0]
+	for _, g := range groups {
+		if len(g.scores) >= SharedWindows || g.scores[0][0] >= SureScore {
+			kept = append(kept, g)
+		}
+	}
+	if m := assemble(cf, rf, clip, lesson, kept); m != nil {
+		return m
+	}
+	return &Match{Ordered: true, Pieces: []Piece{}}
+}
+
+// Probe: does the clip share a piece with the lesson at all -- a window every ProbeEveryS looked for in the whole
+// lesson, two found at one offset (SameS) or one SureScore. A few seconds where Shared would take a minute on a
+// lesson that shares nothing: for choosing among several candidate lessons first.
+func Probe(clip, lesson *Features) bool {
+	every, w, same := int(ProbeEveryS*FPS), int(WindowS*FPS), int(SameS*FPS)
+	var offs []int
+	for a := 0; a+w <= clip.N; a += every {
+		off, score := find(lesson, clip, a, a+w, 0, -1)
+		if score < MinScore {
+			continue
+		}
+		if score >= SureScore {
+			return true
+		}
+		for _, o := range offs {
+			if abs(o-off) <= same {
+				return true
+			}
+		}
+		offs = append(offs, off)
+	}
+	return false
+}
+
+// assemble: groups of windows (one offset each, in the clip's order) -> the match: bounds between them and at the
+// clip's ends to the frame, offsets to the sample; nil if no piece is left
+func assemble(cf, rf *Features, clip, lesson []float32, groups []*group) *Match {
 	if len(groups) == 0 {
-		return none
+		return nil
 	}
 	// where one ends and the next begins: neighbouring windows -- split between them; a gap of windows found
 	// nowhere near (something not of the lesson put in) -- each piece's own edge, the gap left out
@@ -611,9 +697,9 @@ func Locate(clip, lesson []float32, lessonFeatures *Features) *Match {
 		if g.b == h.a {
 			c := cut(cf, rf, max(g.a, g.b-w), min(h.b, h.a+w), g.off, h.off)
 			g.b, h.a = c, c
-		} else {
-			g.b = edge(cf, rf, max(g.a, g.b-w), h.a, g.off, false, g.b)
-			h.a = edge(cf, rf, g.b, min(h.b, h.a+w), h.off, true, h.a)
+		} else { // each looked for a window around its own edge: a long gap matches anywhere by chance in SubS pieces
+			g.b = edge(cf, rf, max(g.a, g.b-w), min(h.a, g.b+w), g.off, false, g.b)
+			h.a = edge(cf, rf, max(g.b, h.a-w), min(h.b, h.a+w), h.off, true, h.a)
 		}
 	}
 	// the clip's ends: a title or music is not the lesson
@@ -653,7 +739,7 @@ func Locate(clip, lesson []float32, lessonFeatures *Features) *Match {
 		lengths = append(lengths, float64(length)/SR)
 	}
 	if len(pieces) == 0 {
-		return none
+		return nil
 	}
 	m := &Match{Ordered: true, Pieces: pieces, Start: pieces[0].Start, End: pieces[len(pieces)-1].End}
 	for i := 1; i < len(pieces); i++ {

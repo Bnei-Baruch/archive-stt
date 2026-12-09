@@ -18,7 +18,10 @@ var audiomatchCmd = &cobra.Command{
 	Long: `Where a clip's sound is in the sound of the lesson it was cut from (package audiomatch): the clip's pieces in
 the lesson, found, score, coverage -- as JSON on stdout, the seconds each step took on stderr.
 
-    archive-stt audiomatch https://cdn.kabbalahmedia.info/<clip file> https://cdn.kabbalahmedia.info/<lesson file>`,
+    archive-stt audiomatch https://cdn.kabbalahmedia.info/<clip file> https://cdn.kabbalahmedia.info/<lesson file>
+
+--shared: every piece of the second's sound in the first, wherever (audiomatch.Shared): a lesson that plays a
+recording of an earlier lesson ("(מוקלט מתאריך …)") against that lesson.`,
 	Args: cobra.ExactArgs(2),
 	Run: func(cmd *cobra.Command, args []string) {
 		ctx := context.Background()
@@ -33,7 +36,11 @@ the lesson, found, score, coverage -- as JSON on stdout, the seconds each step t
 			fatal("%v", err)
 		}
 		t2 := time.Now()
-		m := audiomatch.Locate(clip, lesson, nil)
+		locate := audiomatch.Locate
+		if audiomatchShared {
+			locate = audiomatch.Shared
+		}
+		m := locate(clip, lesson, nil)
 		t3 := time.Now()
 		fmt.Fprintf(os.Stderr, "clip %.1f s, lesson %.1f s; decoding %.1f + %.1f s, matching %.2f s\n",
 			float64(len(clip))/audiomatch.SR, float64(len(lesson))/audiomatch.SR, t1.Sub(t0).Seconds(),
@@ -49,6 +56,9 @@ the lesson, found, score, coverage -- as JSON on stdout, the seconds each step t
 	},
 }
 
+var audiomatchShared bool
+
 func init() {
+	audiomatchCmd.Flags().BoolVar(&audiomatchShared, "shared", false, "every shared piece, wherever (audiomatch.Shared)")
 	RootCmd.AddCommand(audiomatchCmd)
 }

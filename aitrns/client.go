@@ -1,7 +1,8 @@
 // Package aitrns: ai-trns over HTTP. Two jobs per lesson, nothing else is used:
 //
 //  1. POST /jobs            the audio's words (result as SRT: the cues the next job is aligned to)
-//  2. POST /diarize/words   the same audio + those cues + the lesson's uid (ai-trns finds the sources itself) ->
+//  2. POST /diarize/words   the same audio + those cues + the lesson's uid (ai-trns finds the sources itself)
+//     (+ recorded: where it plays an earlier lesson, package recorded -- the voices outside are the hosts) ->
 //     GET /jobs/{id}/result?format=paragraphs: [{speaker, label, reading, start, end, text,
 //     words: [{word, start, end}]}] -- the time codes and the speakers.
 //
@@ -118,21 +119,32 @@ func (c *Client) CreateWordsJob(audioURL, language string) (string, error) {
 	return jobID(b)
 }
 
-// CreateSpeakersJob starts the speakers and paragraphs of the audio, aligned to the words job's SRT
-func (c *Client) CreateSpeakersJob(audioURL, language, srt, uid string) (string, error) {
-	return c.speakersJob(audioURL, language, uid, "srt", "cues.srt", "application/x-subrip", []byte(srt))
+// CreateSpeakersJob starts the speakers and paragraphs of the audio, aligned to the words job's SRT. recorded: where
+// the lesson plays an earlier one (package recorded; nil: not sent) -- the voices outside are the hosts
+func (c *Client) CreateSpeakersJob(audioURL, language, srt, uid string, recorded [][2]float64) (string, error) {
+	return c.speakersJob(audioURL, language, uid, recorded, "srt", "cues.srt", "application/x-subrip", []byte(srt))
 }
 
 // CreateTimedSpeakersJob starts the speakers and paragraphs of the audio on words timed already ({"words":
 // [{"word", "start", "end"}]}): ai-trns keeps their times, no alignment
-func (c *Client) CreateTimedSpeakersJob(audioURL, language string, words []byte, uid string) (string, error) {
-	return c.speakersJob(audioURL, language, uid, "words", "words.json", "application/json", words)
+func (c *Client) CreateTimedSpeakersJob(audioURL, language string, words []byte, uid string,
+	recorded [][2]float64) (string, error) {
+	return c.speakersJob(audioURL, language, uid, recorded, "words", "words.json", "application/json", words)
 }
 
-func (c *Client) speakersJob(audioURL, language, uid, field, file, contentType string, data []byte) (string, error) {
+func (c *Client) speakersJob(audioURL, language, uid string, recorded [][2]float64, field, file, contentType string,
+	data []byte) (string, error) {
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
-	for k, v := range map[string]string{"url": audioURL, "lang": language, "paragraphs": "true", "uid": uid} {
+	fields := map[string]string{"url": audioURL, "lang": language, "paragraphs": "true", "uid": uid}
+	if recorded != nil {
+		b, err := json.Marshal(recorded)
+		if err != nil {
+			return "", err
+		}
+		fields["recorded"] = string(b)
+	}
+	for k, v := range fields {
 		if err := w.WriteField(k, v); err != nil {
 			return "", err
 		}

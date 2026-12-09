@@ -28,6 +28,19 @@ type RunData struct {
 	WordsRun         string                 `json:"words_run,omitempty"` // kind speakers: the run whose words it took
 	Finished         string                 `json:"finished,omitempty"`
 	Stats            map[string]interface{} `json:"stats,omitempty"`
+	// a lesson that plays a recording of an earlier one ("(מוקלט מתאריך …)", package recorded); nil: no mark
+	Recorded *Recorded `json:"recorded,omitempty"`
+}
+
+// Recorded is where the lesson plays the earlier lesson: the spans (seconds of this lesson's sound) go to the
+// speakers job, the voices outside them are the hosts. Done false: still being matched -- the speakers job waits
+type Recorded struct {
+	Date   string       `json:"date"` // in the mark, 2006-01-02
+	Done   bool         `json:"done"`
+	Source string       `json:"source,omitempty"` // the earlier lesson's unit (several: by comma, most played first)
+	Score  float64      `json:"score,omitempty"`
+	Spans  [][2]float64 `json:"spans,omitempty"`
+	Error  string       `json:"error,omitempty"` // why no source was found
 }
 
 // Run is one pass over a lesson's media file: ai-trns words -> speakers -> a segmentation revision `auto`
@@ -324,4 +337,12 @@ type AnnotationFilter struct {
 	Kind     string
 	Statuses []string
 	From, To float64
+}
+
+// SpansOrNil: the spans for the speakers job; nil (not sent) without a mark or a source found
+func (r *Recorded) SpansOrNil() [][2]float64 {
+	if r == nil || len(r.Spans) == 0 {
+		return nil
+	}
+	return r.Spans
 }
