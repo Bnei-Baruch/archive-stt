@@ -193,3 +193,28 @@ func TestSharedAndProbeOnOtherSound(t *testing.T) {
 		t.Fatal("Probe: nothing shared")
 	}
 }
+
+// A clip of an earlier lesson whose end is edited: after a minute in one piece, three pieces of 6-9 s from 30 s on,
+// each too short for SharedWindows; they are followed on from the piece before them, and the hosts after are not
+func TestSharedFollowsShortPiecesOfAnEditedEnd(t *testing.T) {
+	earlier := speechLike(300, 21)
+	lesson := concat(speechLike(60, 22), seconds(earlier, 100, 160), seconds(earlier, 190, 199), seconds(earlier, 202, 208),
+		seconds(earlier, 212, 218), speechLike(90, 23))
+	m := Shared(lesson, earlier, nil)
+	want := [][3]float64{{60, 120, 100}, {120, 129, 190}, {129, 135, 202}, {135, 141, 212}}
+	if len(m.Pieces) != len(want) {
+		t.Fatalf("%+v", m.Pieces)
+	}
+	for i, w := range want {
+		p := m.Pieces[i]
+		// the last end, before other sound: speechLike of another seed correlates up to ~0.45 in 1 s, the bound
+		// goes up to a second further (on real sound it is where a person hears it: aCCpgNKK 18:56)
+		slack := 0.3
+		if i == len(want)-1 {
+			slack = 1.2
+		}
+		if math.Abs(p.ClipStart-w[0]) > 0.3 || math.Abs(p.ClipEnd-w[1]) > slack || math.Abs(p.Start-w[2]) > 0.3 {
+			t.Fatalf("piece %d: %+v, want %v", i, p, w)
+		}
+	}
+}

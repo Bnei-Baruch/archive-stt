@@ -44,18 +44,28 @@ func NewPipeline() (*pipeline.Pipeline, error) {
 		return nil, err
 	}
 	km := kmedia.New(viper.GetString("kmedia.url"), viper.GetString("kmedia.cdn-url"), viper.GetDuration("kmedia.timeout"))
+	ai := aitrns.New(viper.GetString("ai-trns.url"), viper.GetString("ai-trns.key"), viper.GetDuration("ai-trns.timeout"))
 	p := &pipeline.Pipeline{
-		Store:  s,
-		AiTrns: aitrns.New(viper.GetString("ai-trns.url"), viper.GetString("ai-trns.key"), viper.GetDuration("ai-trns.timeout")),
-		Kmedia: km,
+		Store:        s,
+		AiTrns:       ai,
+		Kmedia:       km,
+		RavClipsFrom: viper.GetString("ravclips.from"),
 	}
 	// a lesson that plays an earlier one: matched by sound (ffmpeg decodes it), its hosts named by ai-trns
 	if _, err := exec.LookPath("ffmpeg"); err == nil {
 		p.Recorded = func(ctx context.Context, uid, language, audioURL, date string) (*models.Recorded, error) {
 			return recorded.Find(ctx, km, audiomatch.Decode, uid, language, audioURL, date)
 		}
+		// a lesson the Rav is not in live: his clips' sources by their words, then by sound; his regions and
+		// clips go to ai-trns (the hosts)
+		if f := newRavClips(ai, km); f != nil {
+			p.RavClips = f.Find
+		} else {
+			slog.Warn("no ravclips.elastic-url nor ravclips.qdrant-collection: the Rav's clips are not looked for")
+		}
 	} else {
-		slog.Warn("no ffmpeg: lessons marked recorded are not matched with the earlier lesson (no hosts)")
+		slog.Warn("no ffmpeg: lessons marked recorded are not matched with the earlier lesson, the Rav's clips " +
+			"are not looked for (no hosts)")
 	}
 	if u := viper.GetString("mdb.url"); u != "" {
 		m, err := mdb.Open(u)

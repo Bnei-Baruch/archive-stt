@@ -62,6 +62,16 @@ const (
 	SharedWindows = 2
 	// ProbeEveryS: Probe looks for one window this often
 	ProbeEveryS = 60.0
+
+	// a piece Shared found is followed on, out of it, in windows this short (an edited recording: pieces of a few
+	// seconds, too short for SharedWindows), each looked for this near the lesson's place of the one before it,
+	// with at least this correlation; a window that misses is tried again half a window on, then it stops
+	FollowS     = 5.0
+	FollowNearS = 120.0
+	FollowScore = 0.75
+	// MinFollowedS: a piece found by following, shorter once its bounds are found, is left out (69tFaC6L: 3 s of
+	// noise past the recording's end, at 0.86, just before the host speaks)
+	MinFollowedS = 4.0
 )
 
 // Piece is a piece of the lesson in the clip: where in the clip, where in the lesson (seconds)
@@ -567,6 +577,7 @@ func edge(cf, rf *Features, a, b, off int, first bool, def int) int {
 type group struct {
 	a, b, off int
 	scores    [][2]float64 // (correlation, frames)
+	followed  bool         // found by follow
 }
 
 // Locate is where the clip's pieces are in the lesson; nil if the clip is too short or longer than the lesson.
@@ -653,10 +664,86 @@ func Shared(clip, lesson []float32, lessonFeatures *Features) *Match {
 			kept = append(kept, g)
 		}
 	}
+	kept = follow(cf, rf, kept)
 	if m := assemble(cf, rf, clip, lesson, kept); m != nil {
 		return m
 	}
 	return &Match{Ordered: true, Pieces: []Piece{}}
+}
+
+// follow: each group followed on out of it, back to the one before and on to the one after (or the clip's ends), in
+// FollowS windows near its lesson place; the windows found are groups of their own (or join theirs at one offset)
+func follow(cf, rf *Features, groups []*group) []*group {
+	fw, near, same := int(FollowS*FPS), int(FollowNearS*FPS), int(SameS*FPS)
+	// step: from t towards lim (dir +1 / -1), at offset off: the groups found, nearest to the start first
+	step := func(t, lim, off, dir int) []*group {
+		var out []*group
+		missed := false
+		for {
+			a, b := t, t+fw
+			if dir < 0 {
+				a, b = t-fw, t
+			}
+			a, b = max(a, min(lim, t)), min(b, max(lim, t))
+			if b-a < fw/2 {
+				return out
+			}
+			o, score := find(rf, cf, a, b, a+off-near, b+off+near)
+			if score < FollowScore {
+				if missed {
+					return out
+				}
+				missed = true
+				t += dir * fw / 2
+				continue
+			}
+			missed = false
+			frames := float64(b - a)
+			if k := len(out); k > 0 && abs(o-out[k-1].off) <= same {
+				g := out[k-1]
+				g.a, g.b = min(g.a, a), max(g.b, b)
+				g.scores = append(g.scores, [2]float64{score, frames})
+			} else {
+				out = append(out, &group{a: a, b: b, off: o, scores: [][2]float64{{score, frames}}, followed: true})
+			}
+			off = o
+			if dir > 0 {
+				t = b
+			} else {
+				t = a
+			}
+		}
+	}
+	var out []*group
+	for i, g := range groups {
+		lo := 0
+		if k := len(out); k > 0 {
+			lo = out[k-1].b
+		}
+		back := step(g.a, lo, g.off, -1)
+		for j := len(back) - 1; j >= 0; j-- {
+			out = append(out, back[j])
+		}
+		out = append(out, g)
+		hi := cf.N
+		if i+1 < len(groups) {
+			hi = groups[i+1].a
+		}
+		out = append(out, step(g.b, hi, g.off, 1)...)
+	}
+	// neighbours at one offset are one group
+	merged := out[:0]
+	for _, g := range out {
+		if k := len(merged); k > 0 && merged[k-1].b >= g.a-fw/2 && abs(merged[k-1].off-g.off) <= same {
+			h := merged[k-1]
+			h.b = max(h.b, g.b)
+			h.scores = append(h.scores, g.scores...)
+			h.followed = h.followed && g.followed
+			continue
+		}
+		merged = append(merged, g)
+	}
+	return merged
 }
 
 // Probe: does the clip share a piece with the lesson at all -- a window every ProbeEveryS looked for in the whole
@@ -710,7 +797,7 @@ func assemble(cf, rf *Features, clip, lesson []float32, groups []*group) *Match 
 	var pieces []Piece
 	var lengths []float64
 	for _, g := range groups {
-		if g.b-g.a < int(SubS*FPS) {
+		if g.b-g.a < int(SubS*FPS) || g.followed && g.b-g.a < int(MinFollowedS*FPS) {
 			continue
 		}
 		start := (g.a + g.off) * Hop

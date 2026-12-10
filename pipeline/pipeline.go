@@ -19,10 +19,12 @@ import (
 	"time"
 
 	"github.com/Bnei-Baruch/archive-stt/aitrns"
+	"github.com/Bnei-Baruch/archive-stt/audiomatch"
 	"github.com/Bnei-Baruch/archive-stt/common"
 	"github.com/Bnei-Baruch/archive-stt/kmedia"
 	"github.com/Bnei-Baruch/archive-stt/markup"
 	"github.com/Bnei-Baruch/archive-stt/models"
+	"github.com/Bnei-Baruch/archive-stt/ravclips"
 	"github.com/Bnei-Baruch/archive-stt/recorded"
 	"github.com/Bnei-Baruch/archive-stt/search"
 	"github.com/Bnei-Baruch/archive-stt/store"
@@ -37,6 +39,7 @@ type AiTrns interface {
 	CreateTimedSpeakersJob(audioURL, language string, words []byte, uid string, recorded [][2]float64) (string, error)
 	Job(id string) (*aitrns.Job, error)
 	Result(id, format string) ([]byte, error)
+	SetRecorded(id string, recorded [][2]float64) error
 }
 
 // Kmedia is what a run needs of kmedia (kmedia.Client)
@@ -66,7 +69,14 @@ type Pipeline struct {
 	rRunning map[string]bool             // started
 	rFound   map[string]*models.Recorded // done, not taken into its run yet
 	rOne     sync.Mutex                  // one matching at a time: two lessons' sound in memory each
-	indices  search.Cache                // the transcripts' words for Locate, by transcript and run
+	// RavClips finds the Rav's recorded clips in a lesson he is not in live (ravclips.Finder.Find): his regions
+	// by the run's diarization, their sources; nil: not looked for. RavClipsFrom: a lesson filmed from this date
+	// (2006-01-02) has him only recorded; before it, or "": only one whose original file is "norav"
+	RavClips     func(ctx context.Context, uid, date, audioURL string, ps []models.DiarizeParagraph, words []models.Word) (*models.RavClips, error)
+	RavClipsFrom string
+	cRunning     map[string]bool             // by run id, as rRunning
+	cFound       map[string]*models.RavClips // as rFound
+	indices      search.Cache                // the transcripts' words for Locate, by transcript and run
 }
 
 // StartError is a run that could not start: Status is the HTTP status to answer with
@@ -229,6 +239,9 @@ func (p *Pipeline) advance(run models.Run) (*models.Run, error) {
 	if j == nil {
 		return &run, nil
 	}
+	if ready, err := p.ravClipsReady(&run, j.ID); err != nil || !ready {
+		return &run, err
+	}
 	words, answer, failure, err := p.diarizeResult(j.ID)
 	if err != nil {
 		return nil, err
@@ -302,7 +315,8 @@ func (p *Pipeline) sync(uid string) (*models.Run, error) {
 		slog.Error("run failed", "uid", uid, "err", err)
 		next = failed(*run, err.Error())
 	}
-	if next.Stage != run.Stage || next.Status != run.Status || next.Jobs != run.Jobs {
+	if next.Stage != run.Stage || next.Status != run.Status || next.Jobs != run.Jobs ||
+		ravClipsState(next.Data.RavClips) != ravClipsState(run.Data.RavClips) {
 		if err := p.Store.SaveRun(next); err != nil {
 			return run, err
 		}
@@ -1013,4 +1027,158 @@ func (p *Pipeline) delayedSpeakersJob(run models.Run) (string, error) {
 		return "", fmt.Errorf("the lesson's checked subtitles are gone")
 	}
 	return p.AiTrns.CreateSpeakersJob(run.Data.AudioURL, run.Language, srt, run.CuUID, spans)
+}
+
+// RavClipsTimeout bounds one lesson's search of the Rav's clips
+const RavClipsTimeout = 30 * time.Minute
+
+// ravClipsState: what of the search is kept with the run (a change is saved)
+func ravClipsState(rc *models.RavClips) string {
+	switch {
+	case rc == nil:
+		return ""
+	case rc.Sent:
+		return "sent"
+	case rc.Done:
+		return "done"
+	}
+	return "looking"
+}
+
+// ravClipsWanted: is the Rav only recorded in the run's lesson -- filmed from RavClipsFrom, or its original
+// Hebrew file is "norav"; never one marked recorded (its spans are known), never in another language
+func (p *Pipeline) ravClipsWanted(run *models.Run) bool {
+	if p.RavClips == nil || run.Language != ravclips.Language || run.Data.Recorded != nil {
+		return false
+	}
+	unit, err := p.Kmedia.FetchUnit(run.CuUID)
+	if err != nil || unit == nil {
+		slog.Warn("ravclips: no unit", "uid", run.CuUID, "err", err)
+		return false
+	}
+	if p.RavClipsFrom != "" && unit.FilmDate >= p.RavClipsFrom {
+		return true
+	}
+	audio, _ := kmedia.LessonFiles(unit, ravclips.Language)
+	return audio != nil && strings.Contains(audio.Name, "_o_norav_")
+}
+
+// ravClipsReady: can the run's finished speakers job be taken -- the Rav's clips not wanted, or found and sent
+// (the hosts named again by ai-trns, the clips written as annotations). Else the search is started in the
+// background (again after a restart) and the run waits; err: sending failed (tried again on the next sync)
+func (p *Pipeline) ravClipsReady(run *models.Run, jobID string) (bool, error) {
+	if run.Data.RavClips == nil {
+		if !p.ravClipsWanted(run) {
+			return true, nil
+		}
+		run.Data.RavClips = &models.RavClips{}
+		return false, nil // kept first: a restart goes on looking
+	}
+	rc := run.Data.RavClips
+	if rc.Sent || p.RavClips == nil {
+		return true, nil
+	}
+	if !rc.Done {
+		p.rmu.Lock()
+		found, ok := p.cFound[run.ID]
+		if ok {
+			delete(p.cFound, run.ID)
+		} else {
+			if p.cRunning == nil {
+				p.cRunning, p.cFound = map[string]bool{}, map[string]*models.RavClips{}
+			}
+			if !p.cRunning[run.ID] {
+				p.cRunning[run.ID] = true
+				go p.findRavClips(*run, jobID)
+			}
+		}
+		p.rmu.Unlock()
+		if !ok {
+			return false, nil
+		}
+		run.Data.RavClips, rc = found, found
+	}
+	if spans := rc.Spans(); len(spans) > 0 {
+		if err := p.AiTrns.SetRecorded(jobID, spans); err != nil {
+			var transient *aitrns.Error
+			if errors.As(err, &transient) {
+				return false, err
+			}
+			// refused (an ai-trns without it, the job gone): the markup goes on without the hosts
+			slog.Warn("ravclips: the spans not taken", "uid", run.CuUID, "job", jobID, "err", err)
+			rc.Error = strings.TrimPrefix(rc.Error+"; hosts: "+err.Error(), "; ")
+		}
+	}
+	for _, c := range rc.Clips {
+		if err := p.putRavClip(run, c); err != nil {
+			return false, err
+		}
+	}
+	rc.Sent = true
+	return true, nil
+}
+
+// findRavClips looks for the run's lesson's clips; a failure is kept as the answer (Error) with the regions alone:
+// the hosts are still named by them
+func (p *Pipeline) findRavClips(run models.Run, jobID string) {
+	t0 := time.Now()
+	var found *models.RavClips
+	words, answer, failure, err := p.diarizeResult(jobID)
+	if err == nil && failure != "" {
+		err = fmt.Errorf("%s", failure)
+	}
+	if err == nil {
+		date := ""
+		if unit, uerr := p.Kmedia.FetchUnit(run.CuUID); uerr == nil && unit != nil {
+			date = unit.FilmDate
+		}
+		if date == "" {
+			date = time.Now().Format("2006-01-02")
+		}
+		p.rOne.Lock()
+		ctx, cancel := context.WithTimeout(context.Background(), RavClipsTimeout)
+		found, err = p.RavClips(ctx, run.CuUID, date, run.Data.AudioURL, answer.Diarization().Paragraphs, words.Words)
+		cancel()
+		p.rOne.Unlock()
+		if err != nil {
+			found = &models.RavClips{Regions: ravclips.Regions(answer.Diarization().Paragraphs)}
+		}
+	}
+	if found == nil {
+		found = &models.RavClips{}
+	}
+	if err != nil {
+		found.Error = err.Error()
+	}
+	found.Done = true
+	slog.Info("ravclips found", "uid", run.CuUID, "regions", len(found.Regions), "clips", len(found.Clips),
+		"unsure", len(found.Unsure), "error", found.Error, "took", time.Since(t0).Round(time.Second))
+	p.rmu.Lock()
+	p.cFound[run.ID] = found
+	delete(p.cRunning, run.ID)
+	p.rmu.Unlock()
+}
+
+// putRavClip writes a clip as the lesson's automatic annotation: kind clip, origin lesson:<source>@<its start in
+// the source, s>; accepted when its sound is sure, else suggested for a look
+func (p *Pipeline) putRavClip(run *models.Run, c models.RavClip) error {
+	origin := fmt.Sprintf("lesson:%s@%d", c.Source, int(c.Pieces[0].SourceStart))
+	status := "accepted"
+	if c.Score < audiomatch.SureScore {
+		status = "suggested"
+	}
+	pieces := make([]interface{}, len(c.Pieces))
+	for i, pc := range c.Pieces {
+		pieces[i] = map[string]interface{}{"start": pc.Start, "end": pc.End, "source_start": pc.SourceStart,
+			"source_end": pc.SourceEnd, "score": pc.Score}
+	}
+	data := map[string]interface{}{"method": "rav-clip", "source": c.Source, "source_date": c.SourceDate,
+		"score": c.Score, "pieces": pieces, "run": run.ID}
+	if len(c.Also) > 0 {
+		data["also"] = c.Also
+	}
+	author := "archive-stt"
+	_, err := p.Store.PutAuto(&models.Annotation{CuUID: run.CuUID, Kind: "clip", FileUID: run.FileUID, Start: c.Start,
+		End: c.End, Origin: &origin, Status: status, NeedsReview: status != "accepted", Data: data, Author: &author})
+	return err
 }
