@@ -49,6 +49,15 @@ var defaults = map[string]interface{}{
 	"kmedia.timeout":      "30s",
 	"data.dir":            "./data",
 	"mdb.url":             "", // read only; empty = the words always from the STT
+	// the Rav's clips in a lesson he is not in live (package ravclips): his lessons' search index (read only;
+	// empty = not asked) and the chunks in Qdrant through ai-trns (empty = not asked)
+	"ravclips.elastic-url":       "",
+	"ravclips.elastic-index":     "prod_results_he",
+	"ravclips.qdrant-collection": "archive_chunks",
+	"ravclips.embedding-model":   "bge-m3",
+	// a lesson filmed from this date (2006-01-02) has the Rav only recorded; before it: only one whose original
+	// file is "norav"; empty = only those
+	"ravclips.from": "",
 }
 
 func initConfig() {

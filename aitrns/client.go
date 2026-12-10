@@ -197,3 +197,36 @@ func (c *Client) Result(id, format string) ([]byte, error) {
 	}
 	return b, nil
 }
+
+// SetRecorded gives a finished speakers job the recorded spans known after it (the Rav's clips, package ravclips):
+// ai-trns names the hosts again and renders its results anew (PUT /jobs/{id}/recorded); nil or empty: none
+func (c *Client) SetRecorded(id string, recorded [][2]float64) error {
+	if recorded == nil {
+		recorded = [][2]float64{}
+	}
+	body, err := json.Marshal(map[string]interface{}{"recorded": recorded})
+	if err != nil {
+		return err
+	}
+	_, status, err := c.call(http.MethodPut, "/jobs/"+url.PathEscape(id)+"/recorded", "application/json",
+		bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	if status == http.StatusNotFound {
+		return errorf("ai-trns: no job %s", id)
+	}
+	return nil
+}
+
+// Post is a POST of JSON to ai-trns at path (its proxies: /v1/embeddings, /qdrant/...): the answer's body
+func (c *Client) Post(path string, body []byte) ([]byte, error) {
+	b, status, err := c.call(http.MethodPost, path, "application/json", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	if status == http.StatusNotFound {
+		return nil, errorf("ai-trns: %s: not found", path)
+	}
+	return b, nil
+}

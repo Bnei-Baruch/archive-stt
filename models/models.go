@@ -1,6 +1,11 @@
 // Package models: the data archive-stt keeps and serves.
 package models
 
+import (
+	"math"
+	"sort"
+)
+
 // FileRef is a kmedia (MDB) file by its uid
 type FileRef struct {
 	FileUID string `json:"file_uid"`
@@ -30,6 +35,66 @@ type RunData struct {
 	Stats            map[string]interface{} `json:"stats,omitempty"`
 	// a lesson that plays a recording of an earlier one ("(מוקלט מתאריך …)", package recorded); nil: no mark
 	Recorded *Recorded `json:"recorded,omitempty"`
+	// a lesson the Rav is not in live: his recorded clips in it (package ravclips); nil: not looked for
+	RavClips *RavClips `json:"rav_clips,omitempty"`
+}
+
+// RavClips: where the Rav speaks in a lesson he is not in live (his regions by voice) and which earlier lessons
+// those clips are from, by their words (Elastic, Qdrant) then their sound. Done false: still being looked for --
+// the run waits. Every region is a recording: Spans (regions and clips) go to ai-trns, the voices outside them
+// are the hosts.
+type RavClips struct {
+	Done    bool         `json:"done"`
+	Regions [][2]float64 `json:"regions,omitempty"` // the Rav's voice, seconds of the lesson
+	Clips   []RavClip    `json:"clips,omitempty"`
+	Error   string       `json:"error,omitempty"` // why it was not looked for to the end
+	// Unsure: regions (or parts of them, longer than a few seconds) no source was found for
+	Unsure [][2]float64 `json:"unsure,omitempty"`
+	Took   float64      `json:"took_s,omitempty"`
+	// Sent: the spans given to the speakers job (ai-trns names the hosts again) and the clips written as
+	// annotations (kind clip, origin lesson:<source>@<its second>)
+	Sent bool `json:"sent,omitempty"`
+}
+
+// RavClip is a clip of one earlier lesson in this one; its pieces (an edited clip) in the lesson's order
+type RavClip struct {
+	Start      float64        `json:"start"`
+	End        float64        `json:"end"`
+	Source     string         `json:"source"`      // the earlier lesson's unit
+	SourceDate string         `json:"source_date"` // its film date
+	Score      float64        `json:"score"`       // its pieces' sound correlation by length
+	Pieces     []RavClipPiece `json:"pieces"`
+	Also       []string       `json:"also,omitempty"` // later lessons the same clip was found in too
+}
+
+// RavClipPiece: [Start, End] of the lesson is [SourceStart, SourceEnd] of the source
+type RavClipPiece struct {
+	Start       float64 `json:"start"`
+	End         float64 `json:"end"`
+	SourceStart float64 `json:"source_start"`
+	SourceEnd   float64 `json:"source_end"`
+	Score       float64 `json:"score"`
+}
+
+// Spans are the regions and the clips, joined where they meet: what of the lesson is recorded
+func (r *RavClips) Spans() [][2]float64 {
+	if r == nil {
+		return nil
+	}
+	all := append([][2]float64{}, r.Regions...)
+	for _, c := range r.Clips {
+		all = append(all, [2]float64{c.Start, c.End})
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i][0] < all[j][0] })
+	var out [][2]float64
+	for _, s := range all {
+		if n := len(out); n > 0 && s[0] <= out[n-1][1]+2 {
+			out[n-1][1] = math.Max(out[n-1][1], s[1])
+		} else {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // Recorded is where the lesson plays the earlier lesson: the spans (seconds of this lesson's sound) go to the

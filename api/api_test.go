@@ -129,6 +129,11 @@ func (f *fakeAiTrns) CreateTimedSpeakersJob(url, language string, words []byte, 
 	return "s1", nil
 }
 
+func (f *fakeAiTrns) SetRecorded(id string, recorded [][2]float64) error {
+	f.calls = append(f.calls, spansArg([]string{"set recorded", id}, recorded))
+	return nil
+}
+
 func (f *fakeAiTrns) Job(id string) (*aitrns.Job, error) {
 	if f.down {
 		return nil, &aitrns.Error{}
