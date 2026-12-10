@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
+	"github.com/Bnei-Baruch/archive-stt/audiomatch"
 	"github.com/Bnei-Baruch/archive-stt/drawings"
 	"github.com/Bnei-Baruch/archive-stt/kmedia"
 )
@@ -39,7 +40,9 @@ pictures are found by drawings/find.py (--python with torch, lightglue, opencv; 
 The units: unit, type, film date, video file, its name, images (file:name, comma separated) by TABs, newest
 first; the _orig_ images are not looked at. The video and the pictures are fetched into --work/<unit> (removed
 after it, unless --keep). The annotation's time is the video's, on the file of the unit's markup (else as markup
-would take it) -- if their lengths differ by over 2 s, nothing is written (failed: scale). An annotation is
+would take it); if their lengths differ by over 2 s, the time is carried over by the sound (the video's found in
+the file's, audiomatch.Shared: a title, parts cut out, a drift; data.video_time), and when under 80% of it is
+found, nothing is written (failed: scale). An annotation is
 accepted if every stage of its board is seen and it matched well (inliers >= 50), else suggested with
 needs_review.
 
@@ -76,7 +79,7 @@ func drawingsFn(cmd *cobra.Command, args []string) {
 	r := &drawings.Runner{Kmedia: kmedia.New(viper.GetString("kmedia.url"), viper.GetString("kmedia.cdn-url"),
 		viper.GetDuration("kmedia.timeout")),
 		Python: fl.python, Script: fl.script, Args: strings.Fields(fl.args), Work: fl.work, Keep: fl.keep,
-		Again: fl.again, DryRun: fl.dryRun, FoundPath: fl.found, NotFoundPath: fl.notFound, Out: os.Stdout}
+		Again: fl.again, DryRun: fl.dryRun, Decode: audiomatch.Decode, FoundPath: fl.found, NotFoundPath: fl.notFound, Out: os.Stdout}
 	todo, err := r.Prepare(units)
 	if err != nil {
 		fatal("%v", err)

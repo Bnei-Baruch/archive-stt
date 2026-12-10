@@ -159,7 +159,8 @@ def frame(t):
     if t not in cache:
         out = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", str(t), "-i", video, "-frames:v", "1", "-f", "image2pipe",
                               "-vcodec", "png", "-"], capture_output=True).stdout
-        im = cv2.imdecode(np.frombuffer(out, np.uint8), cv2.IMREAD_COLOR)
+        # no frame there (past the last one, a broken spot): nothing to decode
+        im = cv2.imdecode(np.frombuffer(out, np.uint8), cv2.IMREAD_COLOR) if out else None
         stats["frames"] += 1
         cache[t] = None if im is None else (fit(im), None)
     return cache[t]
@@ -264,6 +265,11 @@ for a, b in zip(tt, tt[1:]):
             lo = mid
         else:
             hi = mid
+
+# every looked-at time with a board has its stage (the stage bisection above meets other boards and leaves them)
+for t, (k, n, h) in seen.items():
+    if k >= 0 and t not in st:
+        st[t] = (k, *stage(t, k, h)[:2])
 
 # timeline: per second, the last looked-at state holds until the next one
 tt = sorted(seen)

@@ -6,7 +6,7 @@
 // An annotation is a board (the stages of one drawing, a picture each) from its first showing to its last (+ a
 // tail); the same board shown again after a long gap with another between is another annotation (origin with #2,
 // #3). The time is the video's, the same as the sound's: the annotation is on the file of the unit's markup (else as
-// markup would take it) when their lengths agree.
+// markup would take it); when their lengths differ, the time is carried over by the sound (Timeline).
 package drawings
 
 import (
@@ -17,7 +17,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -148,8 +147,11 @@ type Runner struct {
 	Args   []string // more arguments to it
 	Work   string   // a directory for a unit's video and pictures (removed after it)
 	Keep   bool     // leave them there
-	Again  bool     // the units in the lists done again
-	DryRun bool     // nothing fetched or written: what would be done
+	// Decode: a media file's sound (audiomatch.Decode), to carry the video's time over to the annotation file's when
+	// their lengths differ (Timeline); nil -- such a unit fails (scale)
+	Decode func(ctx context.Context, source string) ([]float32, error)
+	Again  bool // the units in the lists done again
+	DryRun bool // nothing fetched or written: what would be done
 	// lists: unit<TAB>video<TAB>...; FoundPath appended, NotFoundPath rewritten
 	FoundPath, NotFoundPath string
 	Out                     io.Writer
@@ -212,7 +214,7 @@ func (r *Runner) runUnit(ctx context.Context, u Unit) error {
 	if len(images) == 0 {
 		return notFound(ReasonNoImages + ": only _orig_")
 	}
-	file, err := clips.UnitFile(r.HTTP, r.Base, agent, r.Kmedia, u.UID)
+	file, err := r.unitFile(ctx, u.UID)
 	switch {
 	case err != nil:
 		return notFound(ReasonError + ": unit: " + err.Error())
@@ -238,18 +240,18 @@ func (r *Runner) runUnit(ctx context.Context, u Unit) error {
 	if err != nil {
 		return notFound(ReasonError + ": find: " + err.Error())
 	}
-	// the time scale: the video's and the annotation file's length agree
-	fileDur := file.DurationS
-	if !file.Marked && file.UID != u.Video {
-		if fileDur, err = probeDuration(ctx, r.Kmedia.AudioURL(file.UID)); err != nil {
-			return notFound(ReasonError + ": ffprobe " + file.UID + ": " + err.Error())
-		}
-	}
-	if file.UID != u.Video && math.Abs(fileDur-res.Duration) > MaxScaleDiffS {
-		return notFound(fmt.Sprintf("%s: video %.1fs, file %s %.1fs", ReasonScale, res.Duration, file.UID, fileDur))
-	}
 	if len(res.Annotations) == 0 {
 		return notFound(fmt.Sprintf("%s: %d pictures (%.0fs)", ReasonNotSeen, len(res.Pictures), res.Took))
+	}
+	// the time scale: the video's is the annotation file's when their lengths agree, else carried over by the sound
+	tl, why, err := r.timeline(ctx, filepath.Join(dir, "video.mp4"), u, file, res.Duration)
+	switch {
+	case err != nil:
+		return notFound(ReasonError + ": " + err.Error())
+	case why != "":
+		return notFound(why)
+	case tl != nil:
+		tl.Apply(res)
 	}
 
 	seen := map[string]int{}
@@ -272,6 +274,9 @@ func (r *Runner) runUnit(ctx context.Context, u Unit) error {
 		status := "accepted"
 		data := map[string]interface{}{"method": "video", "video_file_uid": u.Video, "images": b.Images,
 			"image": b.Image, "stages": b.Stages, "shows": b.Shows, "inliers": b.Inliers}
+		if tl != nil {
+			data["video_time"] = tl.Pieces // video -> file: the times here are the file's
+		}
 		if len(b.Missing) > 0 {
 			data["missing"] = b.Missing
 		}
@@ -298,8 +303,33 @@ func (r *Runner) runUnit(ctx context.Context, u Unit) error {
 		}
 		line += "\tnot seen: " + strings.Join(nf, " ")
 	}
+	if tl != nil {
+		a, b := tl.Offsets()
+		line += fmt.Sprintf("\ttime by the sound: %d pieces, offset %+.1f..%+.1fs", len(tl.Pieces), a, b)
+	}
 	return r.MarkFound(key, what, line, time.Since(t0))
 }
+
+// unitFile: clips.UnitFile, tried again on an error (kmedia answered 503 for 3 minutes on 2026-12-02 and ~2 300
+// units failed at once in them)
+func (r *Runner) unitFile(ctx context.Context, uid string) (clips.File, error) {
+	for try := 1; ; try++ {
+		file, err := clips.UnitFile(r.HTTP, r.Base, agent, r.Kmedia, uid)
+		if err == nil || try == unitFileTries {
+			return file, err
+		}
+		wait := time.Duration(try) * unitFileWait
+		r.Logf("%s: %v -- again in %s", uid, err, wait)
+		select {
+		case <-ctx.Done():
+			return file, err
+		case <-time.After(wait):
+		}
+	}
+}
+
+// unitFile's tries, waiting 1, 2, 3 ... times unitFileWait between them (~10 min in all)
+var unitFileTries, unitFileWait = 5, time.Minute
 
 func counts(m map[string]int) string {
 	var out []string
