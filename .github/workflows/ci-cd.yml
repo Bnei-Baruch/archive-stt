@@ -11,7 +11,9 @@ name: CI/CD
 # The same for every repo deployed to ai-tools: meant to become organization secrets.
 # Settings: secrets ARCHIVE_STT_AI_TRNS_URL, ARCHIVE_STT_AI_TRNS_KEY, ARCHIVE_STT_API_KEYS (name:key,...; empty =
 # from the host itself), ARCHIVE_STT_MDB_URL (read only; empty = words from the STT only); variables ARCHIVE_STT_DATA_DIR, ARCHIVE_STT_KMEDIA_URL, ARCHIVE_STT_CDN_URL,
-# ARCHIVE_STT_PORT.
+# ARCHIVE_STT_PORT, ARCHIVE_STT_RAVCLIPS_ELASTIC_URL (the search index the Rav's clips are looked up in; empty =
+# Qdrant only), ARCHIVE_STT_RAVCLIPS_FROM (2006-01-02: lessons filmed from it have the Rav only recorded; empty =
+# only norav lessons).
 on:
   push:
   pull_request:
@@ -78,6 +80,8 @@ jobs:
           MDB_URL: ${{ secrets.ARCHIVE_STT_MDB_URL }}
           KMEDIA_URL: ${{ vars.ARCHIVE_STT_KMEDIA_URL }}
           CDN_URL: ${{ vars.ARCHIVE_STT_CDN_URL }}
+          RAVCLIPS_ELASTIC_URL: ${{ vars.ARCHIVE_STT_RAVCLIPS_ELASTIC_URL }}
+          RAVCLIPS_FROM: ${{ vars.ARCHIVE_STT_RAVCLIPS_FROM }}
         run: |
           # through stdin: the keys are not on any command line
           printf '%s\n' \
@@ -85,6 +89,7 @@ jobs:
             "ARCHIVE_STT_SERVER_API_KEYS=$API_KEYS" "ARCHIVE_STT_SERVER_BIND_ADDRESS=:$PORT" \
             "ARCHIVE_STT_DATA_DIR=$DATA_DIR" "ARCHIVE_STT_KMEDIA_URL=$KMEDIA_URL" "ARCHIVE_STT_KMEDIA_CDN_URL=$CDN_URL" \
             "ARCHIVE_STT_MDB_URL=$MDB_URL" \
+            "ARCHIVE_STT_RAVCLIPS_ELASTIC_URL=$RAVCLIPS_ELASTIC_URL" "ARCHIVE_STT_RAVCLIPS_FROM=$RAVCLIPS_FROM" \
             | ssh "$HOST" "umask 077 && cat > $HOME_DIR/archive-stt.env && chown archive-stt: $HOME_DIR/archive-stt.env"
 
       - uses: actions/setup-go@v6
