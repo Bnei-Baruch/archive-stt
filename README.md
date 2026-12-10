@@ -199,7 +199,7 @@ docker compose logs -f     # или journalctl -t archive-stt -f
 в `/home/archive-stt/bin`, рестарт `archive-stt`, проверка `/health`. Первый запуск сам заводит пользователя
 `archive-stt` и каталог данных. Настройки **переписываются целиком** из секретов (`ARCHIVE_STT_AI_TRNS_URL`,
 `ARCHIVE_STT_AI_TRNS_KEY`, `ARCHIVE_STT_API_KEYS`, `ARCHIVE_STT_MDB_URL`) и переменных репо (`ARCHIVE_STT_DATA_DIR`,
-`ARCHIVE_STT_KMEDIA_URL`, `ARCHIVE_STT_CDN_URL`, `ARCHIVE_STT_PORT`): не заданный секрет станет пустой настройкой
+`ARCHIVE_STT_KMEDIA_URL`, `ARCHIVE_STT_CDN_URL`, `ARCHIVE_STT_PORT`, `ARCHIVE_STT_RAVCLIPS_ELASTIC_URL`, `ARCHIVE_STT_RAVCLIPS_FROM`): не заданный секрет станет пустой настройкой
 (без `ARCHIVE_STT_MDB_URL` — слова только из STT). SSH — через промежуточный хост `ngx.kab.info`: секреты
 `AI_TOOLS_SSH_HOST` (ai-tools, как его видит промежуточный хост), `AI_TOOLS_SSH_JUMP_HOST`, `AI_TOOLS_SSH_KNOWN_HOSTS`
 (ключи обоих хостов), `AI_TOOLS_SSH_DEPLOY_KEY` — свой ключ деплоя (`github-actions ai-tools deploy`, 2026-11-30): на
