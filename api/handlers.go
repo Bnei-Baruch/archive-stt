@@ -347,6 +347,80 @@ func (h *Handlers) GetFind(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// Segment sizes (words) a GET /cus/{uid}/segments may ask for, and its defaults
+const (
+	DefaultTargetWords = 300
+	DefaultMaxWords    = 450
+	MinTargetWords     = 50
+	MaxTargetWords     = 1000
+	MaxMaxWords        = 2000
+)
+
+// intParam is the query parameter name as a number in [lo, hi], def if not given; false (answered 400) if not one
+func intParam(w http.ResponseWriter, r *http.Request, name string, def, lo, hi int) (int, bool) {
+	s := r.URL.Query().Get(name)
+	if s == "" {
+		return def, true
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < lo || n > hi {
+		fail(w, http.StatusBadRequest, name+": a number from "+strconv.Itoa(lo)+" to "+strconv.Itoa(hi))
+		return 0, false
+	}
+	return n, true
+}
+
+// GetSegments: GET /cus/{uid}/segments?lang=&rev=&target_words=300&max_words=450&status= -> the lesson cut by
+// meaning (chapters; questions of one student and commentary on one reading packed, long ones cut) with their
+// text, the annotations overlapping each (status as GET /cus/{uid}/annotations: accepted by default, others with a
+// key / from this host) and the earlier lessons each plays, for a vector index; public; 404 without markup (in this
+// language) or no such revision
+func (h *Handlers) GetSegments(w http.ResponseWriter, r *http.Request) {
+	uid, ok := uidParam(w, r)
+	if !ok {
+		return
+	}
+	lang, ok := langParam(w, r)
+	if !ok {
+		return
+	}
+	rev, ok := intParam(w, r, "rev", 0, 1, math.MaxInt32)
+	if !ok {
+		return
+	}
+	target, ok := intParam(w, r, "target_words", DefaultTargetWords, MinTargetWords, MaxTargetWords)
+	if !ok {
+		return
+	}
+	maxWords, ok := intParam(w, r, "max_words", max(DefaultMaxWords, target), target, MaxMaxWords)
+	if !ok {
+		return
+	}
+	statuses, ok := h.annotationStatuses(w, r)
+	if !ok {
+		return
+	}
+	if _, err := h.Pipeline.Sync(uid); err != nil {
+		internal(w, r, err)
+		return
+	}
+	out, err := h.Pipeline.Segments(uid, lang, rev, target, maxWords, statuses)
+	if err != nil {
+		internal(w, r, err)
+		return
+	}
+	if len(statuses) == 1 && statuses[0] == publicStatus {
+		w.Header().Set(cacheControl, public)
+	} else {
+		w.Header().Set(cacheControl, fresh)
+	}
+	if out == nil {
+		fail(w, http.StatusNotFound, "no markup for this lesson (in this language, of this revision)")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // GetContentUnits: GET /cus?lang= -> the content units whose current revision has no transcript (their text is the
 // heard words: GET /cus/{uid}/content), in lang (none: any); public
 func (h *Handlers) GetContentUnits(w http.ResponseWriter, r *http.Request) {

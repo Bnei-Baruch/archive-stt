@@ -411,3 +411,76 @@ func (r *Recorded) SpansOrNil() [][2]float64 {
 	}
 	return r.Spans
 }
+
+// Segment is a part of the lesson by meaning, for a vector index (GET /cus/{uid}/segments): a chapter, adjacent
+// commentary chapters merged, or a piece of a long one. Context: the title of the last reading before it
+// (commentary, qa); Titles: the merged chapters' titles, when more than one; Part / Parts: its piece of a cut
+// chapter (1 / 1 if not cut). PStart / PEnd as a chapter's; Text: its paragraphs' words, a line each.
+type Segment struct {
+	N        int      `json:"n"`
+	Type     string   `json:"type"`
+	Title    string   `json:"title"`
+	Titles   []string `json:"titles,omitempty"`
+	Context  *string  `json:"context"`
+	Start    float64  `json:"start"`
+	End      float64  `json:"end"`
+	PStart   int      `json:"p_start"`
+	PEnd     int      `json:"p_end"`
+	Speakers []string `json:"speakers"`
+	Words    int      `json:"words"`
+	Part     int      `json:"part"`
+	Parts    int      `json:"parts"`
+	Text     string   `json:"text"`
+	// the lesson's annotations overlapping it (clips, drawings, ...), by time
+	Annotations []SegmentAnnotation `json:"annotations"`
+	// where it plays an earlier lesson (a recorded lesson's spans, the Rav's recorded clips): its text is that
+	// lesson's too
+	Replay []SegmentReplay `json:"replay,omitempty"`
+}
+
+// SegmentAnnotation is an annotation overlapping a segment, without its data (GET /annotations/{id} has it).
+// Share: the part of the segment's time it covers (a moment: 0).
+type SegmentAnnotation struct {
+	ID          int64                     `json:"id"`
+	Kind        string                    `json:"kind"`
+	Origin      *string                   `json:"origin"`
+	Status      string                    `json:"status"`
+	NeedsReview bool                      `json:"needs_review"`
+	FileUID     string                    `json:"file_uid"`
+	Start       float64                   `json:"start"`
+	End         float64                   `json:"end"`
+	Share       float64                   `json:"share"`
+	Texts       map[string]AnnotationText `json:"texts,omitempty"`
+}
+
+// SegmentReplay is a span of an earlier lesson played in this one, overlapping a segment. Kind: recorded (a
+// lesson marked "(מוקלט מתאריך …)": Source -- the earlier lesson, several by comma) or rav_clip (Source@SourceStart).
+// Share: the part of the segment's time it covers.
+type SegmentReplay struct {
+	Kind        string   `json:"kind"`
+	Source      string   `json:"source"`
+	SourceStart *float64 `json:"source_start,omitempty"`
+	Start       float64  `json:"start"`
+	End         float64  `json:"end"`
+	Share       float64  `json:"share"`
+}
+
+// SegmentParams: the segments' size in words
+type SegmentParams struct {
+	TargetWords int `json:"target_words"`
+	MaxWords    int `json:"max_words"`
+}
+
+// Segments are the lesson's segments of a revision (GET /cus/{uid}/segments). Source: where the text is from --
+// transcript (its words aligned) or audio (the heard words).
+type Segments struct {
+	UID        string        `json:"uid"`
+	Language   string        `json:"language"`
+	Rev        int           `json:"rev"`
+	Source     string        `json:"source"`
+	Transcript *FileRef      `json:"transcript"`
+	Media      Media         `json:"media"`
+	Run        DocumentRun   `json:"run"`
+	Params     SegmentParams `json:"params"`
+	Segments   []Segment     `json:"segments"`
+}

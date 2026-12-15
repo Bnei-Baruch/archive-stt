@@ -1015,3 +1015,70 @@ func TestTheBatchIsKeptInTheRun(t *testing.T) {
 	check(t, []string{again.ID, again.Data.Batch}, []string{run.ID, "peimot-all"})
 	check(t, e.do("POST", "/cus/Unit0001/markup?force=true&batch="+strings.Repeat("x", 65), nil).Code, 400)
 }
+
+// GET /cus/{uid}/segments: on the transcript (its words), then on the audio (the heard words)
+func TestSegments(t *testing.T) {
+	e := newEnv(t)
+	check(t, e.do("GET", "/cus/Unit0001/segments", nil).Code, 404)
+	e.do("POST", "/cus/Unit0001/markup", nil)
+	e.finish()
+	out := new(models.Segments)
+	rec := e.do("GET", "/cus/Unit0001/segments", out)
+	check(t, []interface{}{rec.Code, rec.Header().Get("Cache-Control")}, []interface{}{200, "public, max-age=300"})
+	check(t, []interface{}{out.Source, out.Transcript, out.Rev, out.Params},
+		[]interface{}{"transcript", &models.FileRef{FileUID: "TextDoc1"}, 1, models.SegmentParams{TargetWords: 300, MaxWords: 450}})
+	segTypes := func(ss []models.Segment) []string {
+		var out []string
+		for _, s := range ss {
+			out = append(out, s.Type)
+		}
+		return out
+	}
+	check(t, segTypes(out.Segments), []string{"other", "reading", "commentary", "qa", "reading", "commentary"})
+	qa := out.Segments[3]
+	check(t, []interface{}{qa.Title, *qa.Context, qa.Speakers, qa.PStart, qa.PEnd},
+		[]interface{}{"מה זו אותה מערכת שקושרת בין דברים?", "קטע מס' 46 מתוך חוק הערבות.", []string{"student", "rav"}, 8, 11})
+	check(t, strings.Split(qa.Text, "\n")[0], paras[8]) // the transcript's words, as written
+	check(t, e.do("GET", "/cus/Unit0001/segments?lang=ru", nil).Code, 404)
+	check(t, e.do("GET", "/cus/Unit0001/segments?rev=9", nil).Code, 404)
+	check(t, e.do("GET", "/cus/Unit0001/segments?target_words=10", nil).Code, 400)
+	check(t, e.do("GET", "/cus/Unit0001/segments?target_words=100&max_words=50", nil).Code, 400)
+
+	// no transcript: the heard words
+	e.km.unit.Files = e.km.unit.Files[:2]
+	e.do("POST", "/cus/Unit0001/rebuild", nil)
+	audio := new(models.Segments)
+	check(t, e.do("GET", "/cus/Unit0001/segments", audio).Code, 200)
+	check(t, []interface{}{audio.Source, audio.Transcript, audio.Rev}, []interface{}{"audio", (*models.FileRef)(nil), 2})
+	// two questions of one voice in the diarization: one segment
+	check(t, segTypes(audio.Segments), []string{"other", "qa"})
+	check(t, len(audio.Segments[1].Titles), 2)
+	// the first revision is still there
+	check(t, e.do("GET", "/cus/Unit0001/segments?rev=1", out).Code, 200)
+	check(t, out.Source, "transcript")
+
+	// the annotations overlapping each segment: public -- accepted only; others with a key / from this host
+	origin := "mdb:Clip0001"
+	clip := &models.Annotation{CuUID: "Unit0001", Kind: "clip", FileUID: "AudioOr1", Start: 16, End: 20, Origin: &origin}
+	if _, err := e.p.Store.PutAuto(clip); err != nil {
+		t.Fatal(err)
+	}
+	remote := func(r *http.Request) { r.RemoteAddr = "10.0.0.5:1234" }
+	annotated := func(ss []models.Segment) (out []int) {
+		for _, s := range ss {
+			if len(s.Annotations) > 0 {
+				out = append(out, s.N)
+			}
+		}
+		return out
+	}
+	check(t, e.do("GET", "/cus/Unit0001/segments?rev=1", out, remote).Code, 200)
+	check(t, annotated(out.Segments), []int(nil)) // suggested: not public
+	check(t, e.do("GET", "/cus/Unit0001/segments?rev=1&status=all", nil, remote).Code, 403)
+	rec = e.do("GET", "/cus/Unit0001/segments?rev=1&status=suggested", out)
+	check(t, []interface{}{rec.Code, rec.Header().Get("Cache-Control")}, []interface{}{200, "no-store"})
+	check(t, annotated(out.Segments), []int{3}) // the question, 15.2..21.45
+	a := out.Segments[3].Annotations[0]
+	check(t, []interface{}{a.Kind, *a.Origin, a.Status}, []interface{}{"clip", origin, "suggested"})
+	check(t, e.do("GET", "/cus/Unit0001/segments?status=bogus", nil).Code, 400)
+}

@@ -73,24 +73,8 @@ func (h *Handlers) annotationFilter(w http.ResponseWriter, r *http.Request) (mod
 	ok := true
 	q := r.URL.Query()
 	f := models.AnnotationFilter{Kind: strings.TrimSpace(q.Get("kind")), To: -1}
-	switch s := strings.TrimSpace(q.Get("status")); s {
-	case "", publicStatus:
-		f.Statuses = []string{publicStatus}
-	case "all":
-	default:
-		for _, st := range strings.Split(s, ",") {
-			st = strings.TrimSpace(st)
-			if !annotationStatuses[st] {
-				fail(w, http.StatusBadRequest, "status: all, or of suggested, accepted, rejected, deleted, lost")
-				return f, false
-			}
-			f.Statuses = append(f.Statuses, st)
-		}
-	}
-	if !isPublic(f) {
-		if _, ok := h.mayStart(w, r); !ok {
-			return f, false
-		}
+	if f.Statuses, ok = h.annotationStatuses(w, r); !ok {
+		return f, false
 	}
 	if s := q.Get("from"); s != "" {
 		if f.From, ok = seconds(s); !ok {
@@ -105,6 +89,30 @@ func (h *Handlers) annotationFilter(w http.ResponseWriter, r *http.Request) (mod
 		}
 	}
 	return f, true
+}
+
+// annotationStatuses is the query's status: a list (comma separated) or "all" (nil); default accepted; other than
+// accepted -- with a key or from this host. Else it answers 400 / 401 / 403 and returns false.
+func (h *Handlers) annotationStatuses(w http.ResponseWriter, r *http.Request) ([]string, bool) {
+	var out []string
+	switch s := strings.TrimSpace(r.URL.Query().Get("status")); s {
+	case "", publicStatus:
+		return []string{publicStatus}, true
+	case "all":
+	default:
+		for _, st := range strings.Split(s, ",") {
+			st = strings.TrimSpace(st)
+			if !annotationStatuses[st] {
+				fail(w, http.StatusBadRequest, "status: all, or of suggested, accepted, rejected, deleted, lost")
+				return nil, false
+			}
+			out = append(out, st)
+		}
+	}
+	if _, ok := h.mayStart(w, r); !ok {
+		return nil, false
+	}
+	return out, true
 }
 
 // annotation is the annotation of the path's id the caller may see, or it answers 400 / 404 and returns nil
