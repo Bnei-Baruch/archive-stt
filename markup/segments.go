@@ -272,3 +272,70 @@ func segment(n int, u *unit, ps []piece, part, parts int) models.Segment {
 	s.Text = strings.Join(lines, "\n")
 	return s
 }
+
+// share is the part of [a, b] that [c, d] covers; 0 for an empty [a, b]
+func share(a, b, c, d float64) float64 {
+	if b <= a {
+		return 0
+	}
+	return round2(max(0, min(b, d)-max(a, c)) / (b - a))
+}
+
+// overlaps: [c, d] (a moment if c = d) meets [a, b]
+func overlaps(a, b, c, d float64) bool {
+	if c == d {
+		return a <= c && c <= b
+	}
+	return c < b && d > a
+}
+
+// AttachAnnotations gives every segment the annotations overlapping it, by time
+func AttachAnnotations(segs []models.Segment, as []*models.Annotation) {
+	for k := range segs {
+		s := &segs[k]
+		s.Annotations = []models.SegmentAnnotation{}
+		for _, a := range as {
+			if !overlaps(s.Start, s.End, a.Start, a.End) {
+				continue
+			}
+			s.Annotations = append(s.Annotations, models.SegmentAnnotation{ID: a.ID, Kind: a.Kind, Origin: a.Origin,
+				Status: a.Status, NeedsReview: a.NeedsReview, FileUID: a.FileUID, Start: a.Start, End: a.End,
+				Share: share(s.Start, s.End, a.Start, a.End), Texts: a.Texts})
+		}
+	}
+}
+
+// Replays are the spans of earlier lessons a run's lesson plays: a recorded lesson's spans, the Rav's recorded
+// clips found in it
+func Replays(d models.RunData) []models.SegmentReplay {
+	var out []models.SegmentReplay
+	if r := d.Recorded; r != nil && r.Source != "" {
+		for _, sp := range r.Spans {
+			out = append(out, models.SegmentReplay{Kind: "recorded", Source: r.Source, Start: sp[0], End: sp[1]})
+		}
+	}
+	if rc := d.RavClips; rc != nil {
+		for _, c := range rc.Clips {
+			r := models.SegmentReplay{Kind: "rav_clip", Source: c.Source, Start: c.Start, End: c.End}
+			if len(c.Pieces) > 0 {
+				st := c.Pieces[0].SourceStart
+				r.SourceStart = &st
+			}
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// AttachReplays gives every segment the replayed spans overlapping it
+func AttachReplays(segs []models.Segment, replays []models.SegmentReplay) {
+	for k := range segs {
+		s := &segs[k]
+		for _, r := range replays {
+			if r.End > r.Start && overlaps(s.Start, s.End, r.Start, r.End) {
+				r.Share = share(s.Start, s.End, r.Start, r.End)
+				s.Replay = append(s.Replay, r)
+			}
+		}
+	}
+}

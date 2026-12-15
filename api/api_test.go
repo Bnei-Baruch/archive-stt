@@ -1056,4 +1056,29 @@ func TestSegments(t *testing.T) {
 	// the first revision is still there
 	check(t, e.do("GET", "/cus/Unit0001/segments?rev=1", out).Code, 200)
 	check(t, out.Source, "transcript")
+
+	// the annotations overlapping each segment: public -- accepted only; others with a key / from this host
+	origin := "mdb:Clip0001"
+	clip := &models.Annotation{CuUID: "Unit0001", Kind: "clip", FileUID: "AudioOr1", Start: 16, End: 20, Origin: &origin}
+	if _, err := e.p.Store.PutAuto(clip); err != nil {
+		t.Fatal(err)
+	}
+	remote := func(r *http.Request) { r.RemoteAddr = "10.0.0.5:1234" }
+	annotated := func(ss []models.Segment) (out []int) {
+		for _, s := range ss {
+			if len(s.Annotations) > 0 {
+				out = append(out, s.N)
+			}
+		}
+		return out
+	}
+	check(t, e.do("GET", "/cus/Unit0001/segments?rev=1", out, remote).Code, 200)
+	check(t, annotated(out.Segments), []int(nil)) // suggested: not public
+	check(t, e.do("GET", "/cus/Unit0001/segments?rev=1&status=all", nil, remote).Code, 403)
+	rec = e.do("GET", "/cus/Unit0001/segments?rev=1&status=suggested", out)
+	check(t, []interface{}{rec.Code, rec.Header().Get("Cache-Control")}, []interface{}{200, "no-store"})
+	check(t, annotated(out.Segments), []int{3}) // the question, 15.2..21.45
+	a := out.Segments[3].Annotations[0]
+	check(t, []interface{}{a.Kind, *a.Origin, a.Status}, []interface{}{"clip", origin, "suggested"})
+	check(t, e.do("GET", "/cus/Unit0001/segments?status=bogus", nil).Code, 400)
 }

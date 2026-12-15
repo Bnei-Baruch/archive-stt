@@ -184,3 +184,49 @@ func TestAskerByTheDiarization(t *testing.T) {
 	eqSeg(t, Asker(models.Paragraph{Start: 10, End: 20, Speaker: &rav}, ds), "")     // not a student's
 	eqSeg(t, Asker(models.Paragraph{Start: 10, End: 20}, ds), "")
 }
+
+// Annotations overlapping a segment (a moment: inside it), with the share of the segment they cover
+func TestAttachAnnotations(t *testing.T) {
+	segs := []models.Segment{{Start: 0, End: 100}, {Start: 100, End: 200}}
+	clip, drawing := "mdb:Clip0001", "mdb:Pics0001/pic01"
+	as := []*models.Annotation{
+		{ID: 1, Kind: "clip", Origin: &clip, Start: 50, End: 150, Status: "accepted"},
+		{ID: 2, Kind: "drawing", Origin: &drawing, Start: 120, End: 130, Status: "suggested", NeedsReview: true},
+		{ID: 3, Kind: "note", Start: 100, End: 100, Texts: map[string]models.AnnotationText{"he": {Title: "רגע"}}},
+		{ID: 4, Kind: "clip", Start: 300, End: 400},
+	}
+	AttachAnnotations(segs, as)
+	ids := func(s models.Segment) (out []int64) {
+		for _, a := range s.Annotations {
+			out = append(out, a.ID)
+		}
+		return out
+	}
+	eqSeg(t, [][]int64{ids(segs[0]), ids(segs[1])}, [][]int64{{1, 3}, {1, 2, 3}})
+	a := segs[1].Annotations[1]
+	eqSeg(t, []interface{}{a.Kind, *a.Origin, a.Status, a.NeedsReview, a.Share}, []interface{}{"drawing", drawing, "suggested", true, 0.1})
+	eqSeg(t, []interface{}{segs[0].Annotations[0].Share, segs[0].Annotations[1].Share, segs[0].Annotations[1].Texts["he"].Title},
+		[]interface{}{0.5, 0.0, "רגע"})
+
+	none := []models.Segment{{Start: 0, End: 10}}
+	AttachAnnotations(none, nil)
+	eqSeg(t, none[0].Annotations, []models.SegmentAnnotation{})
+}
+
+// A recorded lesson's spans and the Rav's recorded clips, on the segments they overlap
+func TestReplays(t *testing.T) {
+	d := models.RunData{
+		Recorded: &models.Recorded{Source: "Earlier1", Spans: [][2]float64{{0, 50}}},
+		RavClips: &models.RavClips{Clips: []models.RavClip{{Start: 150, End: 250, Source: "Earlier2",
+			Pieces: []models.RavClipPiece{{Start: 150, End: 250, SourceStart: 1830, SourceEnd: 1930}}}}},
+	}
+	rs := Replays(d)
+	eqSeg(t, len(rs), 2)
+	segs := []models.Segment{{Start: 0, End: 100}, {Start: 100, End: 200}, {Start: 300, End: 400}}
+	AttachReplays(segs, rs)
+	r0, r1 := segs[0].Replay[0], segs[1].Replay[0]
+	eqSeg(t, []interface{}{r0.Kind, r0.Source, r0.SourceStart, r0.Share}, []interface{}{"recorded", "Earlier1", (*float64)(nil), 0.5})
+	eqSeg(t, []interface{}{r1.Kind, r1.Source, *r1.SourceStart, r1.Share}, []interface{}{"rav_clip", "Earlier2", 1830.0, 0.5})
+	eqSeg(t, len(segs[2].Replay), 0)
+	eqSeg(t, Replays(models.RunData{Recorded: &models.Recorded{Spans: [][2]float64{{0, 1}}}}), []models.SegmentReplay(nil)) // no source found
+}

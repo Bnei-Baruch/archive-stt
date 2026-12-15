@@ -22,11 +22,13 @@
 //	                                               and chapters at a moment or in a span (up to 15 min); public
 //	GET  /cus/{uid}/find?q=&lang=&limit=10         where the phrase is said: [{start, end, score, context,
 //	                                               paragraph, chapter}], the best first; public
-//	GET  /cus/{uid}/segments?lang=&rev=&target_words=300&max_words=450
+//	GET  /cus/{uid}/segments?lang=&rev=&target_words=300&max_words=450&status=
 //	                                               the lesson cut by meaning for a vector index: chapters,
 //	                                               questions of one student and commentary on one reading packed
 //	                                               up to target words, longer ones cut; with type, titles, the
-//	                                               reading they follow, speakers, time and text; public
+//	                                               reading they follow, speakers, time, text, the annotations
+//	                                               overlapping (status: as the annotations') and the earlier
+//	                                               lessons played there; public
 //	GET  /cus/{uid}/runs                           the lesson's runs, newest first, public
 //	GET  /cus/{uid}/runs/latest | /runs/{id}       one run, public
 //	GET  /cus/{uid}/annotations?kind=&status=&from=&to=

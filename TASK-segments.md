@@ -62,6 +62,47 @@ archive-stt не знает ни токенизатора, ни Qdrant, ни п�
 - `title`: заголовок первой главы сегмента; `titles`: непустые заголовки слитых глав (только если их больше одного).
 - `part` / `parts`: номер куска разрезанной главы (1/1, если глава не резалась).
 
+## Аннотации и повторы в сегментах
+
+Каждый сегмент несёт то, что лежит на его участке времени: индексатор решает, что из этого брать.
+
+- `annotations`: аннотации урока любого вида, пересекающие сегмент (момент — внутри него), по времени:
+  `{id, kind, origin, status, needs_review, file_uid, start, end, share, texts}`, без `data` (она есть
+  в `GET /annotations/{id}`). `share` — доля времени сегмента, которую аннотация покрывает. Виды сейчас:
+  - `clip` с `origin=mdb:<uid клипа>`: клип MDB — отдельный публичный юнит, название и описание у него в MDB;
+  - `clip` с `origin=file:<sha1>`: файл клипа без юнита, название из имени файла — в `texts`;
+  - `clip` с `origin=lesson:<источник>@<сек>`: клип Рава из прежнего урока в уроке из записи;
+  - `drawing` (`origin=mdb:<zip>/<первая картинка>`): доска Рава, видна на видео в этом участке;
+  - дальше по плану — `slide`, `link`, `note`: тот же формат.
+
+  `status` — как у `GET /cus/{uid}/annotations`: публично только `accepted`; `status=suggested,accepted` или
+  `all` — с ключом или с этого хоста (тогда ответ не кэшируется).
+- `replay`: участки прежних уроков, которые проигрываются в сегменте: `{kind, source, source_start?, start, end,
+  share}`. `recorded` — урок с пометкой «(מוקלט מתאריך …)», его спаны (`run.data.recorded`); `rav_clip` — клип
+  Рава из прежнего урока (`run.data.rav_clips`). Текст такого участка — текст того урока: индексатору — повод
+  не индексировать его дважды.
+
+Как это ляжет в Qdrant (решает индексатор archive-backend): поля сегмента — **метаданные точки** (payload),
+по индексируемым можно фильтровать поиск и показывать их в выдаче.
+
+| Поле payload | Откуда | Индекс | Зачем |
+|---|---|---|---|
+| `segment_type` | `type` | keyword | искать только вопросы-ответы, объяснения; понижать `other` |
+| `speakers` | `speakers` | keyword[] | «где отвечает Рав / Рабаш» |
+| `context`, `titles` | `context`, `titles` | — | показ; вопросы — кандидаты в отдельные векторы |
+| `start`, `end` | `start`, `end` | — | ссылка «открыть урок на 23:41» |
+| `rev` | `rev` | — | переиндексировать урок при новой ревизии |
+| `annotation_kinds` | `annotations[].kind` | keyword[] | «где есть рисунок / клип» |
+| `clip_uids` | `annotations[]`, `origin=mdb:<uid>` | keyword[] | найдено место — в выдаче и готовый клип |
+| `annotations` | `annotations[]`: `id, kind, origin, start, end` | — | показ (клип, доска на этом участке) |
+| `replay_of`, `replay_share` | `replay[]` | keyword / — | урок из записи: не индексировать дважды или понижать |
+| `parent_unit_uid`, `parent_start`, `parent_end` | аннотация клипа (`GET /annotations?origin=mdb:<клип>`) | keyword / — | у точек самого клипа MDB: из какого он урока |
+
+- Клип MDB — свои точки по его собственным `/segments`, с `parent_*` и названием из MDB.
+- Сегмент с большой долей `replay` по умолчанию не индексируется: каноническая копия текста — в исходном уроке.
+- Аннотации со статусом не `accepted` (`needs_review`) индексатор берёт с ключом и помечает, или не берёт:
+  решается в archive-backend.
+
 ## Правила нарезки
 
 Единица — глава текущей ревизии (`chapters`, абзацы `p_start..p_end`). Абзацы вне всех глав идут как глава
@@ -95,8 +136,9 @@ archive-stt не знает ни токенизатора, ни Qdrant, ни п�
 - `models.Segment`, `models.Segments` — тип ответа.
 - `pipeline.Segments(uid, language, rev, target, max)`: ревизия и запуск (`currentAny` / `Store.Segmentation`),
   текст абзацев (выравнивание или слова), спрашивающие (`Store.Diarization` запуска), вызов `markup.Segments`.
+- `markup.AttachAnnotations`, `markup.Replays`, `markup.AttachReplays`: аннотации и повторы на сегментах.
 - `api/handlers.go`: `GetSegments`; проверка параметров (`target_words` 50–1000, `max_words` ≥ `target_words`,
-  ≤ 2000). Маршрут и строка в комментарии `api/routes.go`, тест в `api/api_test.go`.
+  ≤ 2000, `status` как у аннотаций — общий `annotationStatuses`). Маршрут и строка в комментарии `api/routes.go`, тест в `api/api_test.go`.
 - README: строка в таблице API.
 
 ## Этап 2: изменения для индексатора

@@ -370,9 +370,11 @@ func intParam(w http.ResponseWriter, r *http.Request, name string, def, lo, hi i
 	return n, true
 }
 
-// GetSegments: GET /cus/{uid}/segments?lang=&rev=&target_words=300&max_words=450 -> the lesson cut by meaning
-// (chapters; questions of one student and commentary on one reading packed, long ones cut) with their text, for a
-// vector index; public; 404 without markup (in this language) or no such revision
+// GetSegments: GET /cus/{uid}/segments?lang=&rev=&target_words=300&max_words=450&status= -> the lesson cut by
+// meaning (chapters; questions of one student and commentary on one reading packed, long ones cut) with their
+// text, the annotations overlapping each (status as GET /cus/{uid}/annotations: accepted by default, others with a
+// key / from this host) and the earlier lessons each plays, for a vector index; public; 404 without markup (in this
+// language) or no such revision
 func (h *Handlers) GetSegments(w http.ResponseWriter, r *http.Request) {
 	uid, ok := uidParam(w, r)
 	if !ok {
@@ -394,16 +396,24 @@ func (h *Handlers) GetSegments(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	statuses, ok := h.annotationStatuses(w, r)
+	if !ok {
+		return
+	}
 	if _, err := h.Pipeline.Sync(uid); err != nil {
 		internal(w, r, err)
 		return
 	}
-	out, err := h.Pipeline.Segments(uid, lang, rev, target, maxWords)
+	out, err := h.Pipeline.Segments(uid, lang, rev, target, maxWords, statuses)
 	if err != nil {
 		internal(w, r, err)
 		return
 	}
-	w.Header().Set(cacheControl, public)
+	if len(statuses) == 1 && statuses[0] == publicStatus {
+		w.Header().Set(cacheControl, public)
+	} else {
+		w.Header().Set(cacheControl, fresh)
+	}
 	if out == nil {
 		fail(w, http.StatusNotFound, "no markup for this lesson (in this language, of this revision)")
 		return

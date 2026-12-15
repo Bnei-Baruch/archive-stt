@@ -1186,8 +1186,9 @@ func (p *Pipeline) putRavClip(run *models.Run, c models.RavClip) error {
 // Segments are the lesson's segments by meaning (markup.Segments), of revision rev (0: the current one), in
 // language ("": the run's): the text is the transcript's words aligned on the run's when the revision is built on
 // a transcript and the alignment is kept, else the heard words; the askers of questions by the run's
-// diarization. nil if there is no markup (in that language) or no such revision.
-func (p *Pipeline) Segments(uid, language string, rev, target, max int) (*models.Segments, error) {
+// diarization; every segment with the lesson's annotations of statuses (nil: any) overlapping it and the spans of
+// earlier lessons it plays. nil if there is no markup (in that language) or no such revision.
+func (p *Pipeline) Segments(uid, language string, rev, target, max int, statuses []string) (*models.Segments, error) {
 	seg, err := p.Store.Segmentation(uid, rev)
 	if err != nil || seg == nil {
 		return nil, err
@@ -1209,11 +1210,18 @@ func (p *Pipeline) Segments(uid, language string, rev, target, max int) (*models
 			paras[k].Asker = markup.Asker(paras[k].Paragraph, d.Paragraphs)
 		}
 	}
+	annotations, err := p.Store.Annotations(uid, models.AnnotationFilter{Statuses: statuses, To: -1})
+	if err != nil {
+		return nil, err
+	}
+	segs := markup.Segments(seg.Data.Chapters, paras, target, max)
+	markup.AttachAnnotations(segs, annotations)
+	markup.AttachReplays(segs, markup.Replays(run.Data))
 	out := &models.Segments{UID: uid, Language: run.Language, Rev: seg.Rev, Source: source, Media: run.Data.Media,
 		Run: models.DocumentRun{ID: run.ID, Created: run.Created, WordsSource: run.WordsSource,
 			SttModel: run.Data.SttModel, Batch: run.Data.Batch, Source: seg.Data.Source},
 		Params:   models.SegmentParams{TargetWords: target, MaxWords: max},
-		Segments: markup.Segments(seg.Data.Chapters, paras, target, max)}
+		Segments: segs}
 	if source == common.SegFromTranscript {
 		out.Transcript = seg.Data.Transcript
 	}

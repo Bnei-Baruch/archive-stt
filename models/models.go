@@ -431,6 +431,38 @@ type Segment struct {
 	Part     int      `json:"part"`
 	Parts    int      `json:"parts"`
 	Text     string   `json:"text"`
+	// the lesson's annotations overlapping it (clips, drawings, ...), by time
+	Annotations []SegmentAnnotation `json:"annotations"`
+	// where it plays an earlier lesson (a recorded lesson's spans, the Rav's recorded clips): its text is that
+	// lesson's too
+	Replay []SegmentReplay `json:"replay,omitempty"`
+}
+
+// SegmentAnnotation is an annotation overlapping a segment, without its data (GET /annotations/{id} has it).
+// Share: the part of the segment's time it covers (a moment: 0).
+type SegmentAnnotation struct {
+	ID          int64                     `json:"id"`
+	Kind        string                    `json:"kind"`
+	Origin      *string                   `json:"origin"`
+	Status      string                    `json:"status"`
+	NeedsReview bool                      `json:"needs_review"`
+	FileUID     string                    `json:"file_uid"`
+	Start       float64                   `json:"start"`
+	End         float64                   `json:"end"`
+	Share       float64                   `json:"share"`
+	Texts       map[string]AnnotationText `json:"texts,omitempty"`
+}
+
+// SegmentReplay is a span of an earlier lesson played in this one, overlapping a segment. Kind: recorded (a
+// lesson marked "(מוקלט מתאריך …)": Source -- the earlier lesson, several by comma) or rav_clip (Source@SourceStart).
+// Share: the part of the segment's time it covers.
+type SegmentReplay struct {
+	Kind        string   `json:"kind"`
+	Source      string   `json:"source"`
+	SourceStart *float64 `json:"source_start,omitempty"`
+	Start       float64  `json:"start"`
+	End         float64  `json:"end"`
+	Share       float64  `json:"share"`
 }
 
 // SegmentParams: the segments' size in words
