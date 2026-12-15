@@ -411,3 +411,44 @@ func (r *Recorded) SpansOrNil() [][2]float64 {
 	}
 	return r.Spans
 }
+
+// Segment is a part of the lesson by meaning, for a vector index (GET /cus/{uid}/segments): a chapter, adjacent
+// commentary chapters merged, or a piece of a long one. Context: the title of the last reading before it
+// (commentary, qa); Titles: the merged chapters' titles, when more than one; Part / Parts: its piece of a cut
+// chapter (1 / 1 if not cut). PStart / PEnd as a chapter's; Text: its paragraphs' words, a line each.
+type Segment struct {
+	N        int      `json:"n"`
+	Type     string   `json:"type"`
+	Title    string   `json:"title"`
+	Titles   []string `json:"titles,omitempty"`
+	Context  *string  `json:"context"`
+	Start    float64  `json:"start"`
+	End      float64  `json:"end"`
+	PStart   int      `json:"p_start"`
+	PEnd     int      `json:"p_end"`
+	Speakers []string `json:"speakers"`
+	Words    int      `json:"words"`
+	Part     int      `json:"part"`
+	Parts    int      `json:"parts"`
+	Text     string   `json:"text"`
+}
+
+// SegmentParams: the segments' size in words
+type SegmentParams struct {
+	TargetWords int `json:"target_words"`
+	MaxWords    int `json:"max_words"`
+}
+
+// Segments are the lesson's segments of a revision (GET /cus/{uid}/segments). Source: where the text is from --
+// transcript (its words aligned) or audio (the heard words).
+type Segments struct {
+	UID        string        `json:"uid"`
+	Language   string        `json:"language"`
+	Rev        int           `json:"rev"`
+	Source     string        `json:"source"`
+	Transcript *FileRef      `json:"transcript"`
+	Media      Media         `json:"media"`
+	Run        DocumentRun   `json:"run"`
+	Params     SegmentParams `json:"params"`
+	Segments   []Segment     `json:"segments"`
+}

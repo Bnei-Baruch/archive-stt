@@ -1015,3 +1015,45 @@ func TestTheBatchIsKeptInTheRun(t *testing.T) {
 	check(t, []string{again.ID, again.Data.Batch}, []string{run.ID, "peimot-all"})
 	check(t, e.do("POST", "/cus/Unit0001/markup?force=true&batch="+strings.Repeat("x", 65), nil).Code, 400)
 }
+
+// GET /cus/{uid}/segments: on the transcript (its words), then on the audio (the heard words)
+func TestSegments(t *testing.T) {
+	e := newEnv(t)
+	check(t, e.do("GET", "/cus/Unit0001/segments", nil).Code, 404)
+	e.do("POST", "/cus/Unit0001/markup", nil)
+	e.finish()
+	out := new(models.Segments)
+	rec := e.do("GET", "/cus/Unit0001/segments", out)
+	check(t, []interface{}{rec.Code, rec.Header().Get("Cache-Control")}, []interface{}{200, "public, max-age=300"})
+	check(t, []interface{}{out.Source, out.Transcript, out.Rev, out.Params},
+		[]interface{}{"transcript", &models.FileRef{FileUID: "TextDoc1"}, 1, models.SegmentParams{TargetWords: 300, MaxWords: 450}})
+	segTypes := func(ss []models.Segment) []string {
+		var out []string
+		for _, s := range ss {
+			out = append(out, s.Type)
+		}
+		return out
+	}
+	check(t, segTypes(out.Segments), []string{"other", "reading", "commentary", "qa", "reading", "commentary"})
+	qa := out.Segments[3]
+	check(t, []interface{}{qa.Title, *qa.Context, qa.Speakers, qa.PStart, qa.PEnd},
+		[]interface{}{"מה זו אותה מערכת שקושרת בין דברים?", "קטע מס' 46 מתוך חוק הערבות.", []string{"student", "rav"}, 8, 11})
+	check(t, strings.Split(qa.Text, "\n")[0], paras[8]) // the transcript's words, as written
+	check(t, e.do("GET", "/cus/Unit0001/segments?lang=ru", nil).Code, 404)
+	check(t, e.do("GET", "/cus/Unit0001/segments?rev=9", nil).Code, 404)
+	check(t, e.do("GET", "/cus/Unit0001/segments?target_words=10", nil).Code, 400)
+	check(t, e.do("GET", "/cus/Unit0001/segments?target_words=100&max_words=50", nil).Code, 400)
+
+	// no transcript: the heard words
+	e.km.unit.Files = e.km.unit.Files[:2]
+	e.do("POST", "/cus/Unit0001/rebuild", nil)
+	audio := new(models.Segments)
+	check(t, e.do("GET", "/cus/Unit0001/segments", audio).Code, 200)
+	check(t, []interface{}{audio.Source, audio.Transcript, audio.Rev}, []interface{}{"audio", (*models.FileRef)(nil), 2})
+	// two questions of one voice in the diarization: one segment
+	check(t, segTypes(audio.Segments), []string{"other", "qa"})
+	check(t, len(audio.Segments[1].Titles), 2)
+	// the first revision is still there
+	check(t, e.do("GET", "/cus/Unit0001/segments?rev=1", out).Code, 200)
+	check(t, out.Source, "transcript")
+}

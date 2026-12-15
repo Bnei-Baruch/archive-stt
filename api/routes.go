@@ -22,6 +22,11 @@
 //	                                               and chapters at a moment or in a span (up to 15 min); public
 //	GET  /cus/{uid}/find?q=&lang=&limit=10         where the phrase is said: [{start, end, score, context,
 //	                                               paragraph, chapter}], the best first; public
+//	GET  /cus/{uid}/segments?lang=&rev=&target_words=300&max_words=450
+//	                                               the lesson cut by meaning for a vector index: chapters,
+//	                                               questions of one student and commentary on one reading packed
+//	                                               up to target words, longer ones cut; with type, titles, the
+//	                                               reading they follow, speakers, time and text; public
 //	GET  /cus/{uid}/runs                           the lesson's runs, newest first, public
 //	GET  /cus/{uid}/runs/latest | /runs/{id}       one run, public
 //	GET  /cus/{uid}/annotations?kind=&status=&from=&to=
@@ -55,6 +60,7 @@ func Handler(h *Handlers) http.Handler {
 	mux.HandleFunc("GET /cus/{uid}/locate", h.GetLocate)
 	mux.HandleFunc("GET /cus/{uid}/text", h.GetText)
 	mux.HandleFunc("GET /cus/{uid}/find", h.GetFind)
+	mux.HandleFunc("GET /cus/{uid}/segments", h.GetSegments)
 	mux.HandleFunc("GET /cus/{uid}/runs", h.GetRuns)
 	mux.HandleFunc("GET /cus/{uid}/runs/{id}", h.GetRun)
 	mux.HandleFunc("GET /cus/{uid}/annotations", h.GetAnnotations)
