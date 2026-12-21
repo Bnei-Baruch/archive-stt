@@ -27,6 +27,10 @@ on:
           - staging
           - production
 
+# the token only reads the repo (checkout); Docker Hub and the hosts take their own secrets
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
