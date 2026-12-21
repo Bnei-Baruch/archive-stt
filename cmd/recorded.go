@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 
 	"github.com/Bnei-Baruch/archive-stt/audiomatch"
 	"github.com/Bnei-Baruch/archive-stt/kmedia"
@@ -26,7 +25,7 @@ name matched with it by sound; the source and the spans of the lesson it covers 
 	Args: cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		uid := args[0]
-		k := kmedia.New(viper.GetString("kmedia.url"), viper.GetString("kmedia.cdn-url"), viper.GetDuration("kmedia.timeout"))
+		k := newKmedia(openMDB())
 		name, err := k.UnitName(uid, recorded.Language)
 		if err != nil {
 			fatal("%v", err)

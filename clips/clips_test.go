@@ -130,16 +130,30 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 		f.mu.Unlock()
 		w.WriteHeader(201)
 		fmt.Fprint(w, `{"result":"created","annotation":{}}`)
-	// kmedia: units with no markup
-	case r.URL.Path == "/backend/content_units/Clip0002":
-		fmt.Fprint(w, `{"id":"Clip0002","original_language":"he","files":[
-			{"id":"ClpVid02","type":"video","language":"he","size":900},
-			{"id":"ClpVid2s","type":"video","language":"he","size":300}]}`)
-	case r.URL.Path == "/backend/content_units/Lesson02":
-		fmt.Fprint(w, `{"id":"Lesson02","original_language":"he","files":[]}`)
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// units is MDB: units with no markup
+type units map[string]*kmedia.Unit
+
+func (u units) FetchUnit(uid string) (*kmedia.Unit, error) {
+	if x, ok := u[uid]; ok {
+		return x, nil
+	}
+	return nil, kmedia.ErrNotFound
+}
+
+func (u units) UnitName(uid, language string) (string, error) { return "", nil }
+
+func (u units) LessonParts(date, language string) ([]kmedia.Unit, error) { return nil, nil }
+
+var testUnits = units{
+	"Clip0002": {ID: "Clip0002", OriginalLanguage: "he", Files: []kmedia.File{
+		{ID: "ClpVid02", Type: "video", Language: "he", Size: 900},
+		{ID: "ClpVid2s", Type: "video", Language: "he", Size: 300}}},
+	"Lesson02": {ID: "Lesson02", OriginalLanguage: "he"},
 }
 
 func TestRun(t *testing.T) {
@@ -168,7 +182,7 @@ func TestRun(t *testing.T) {
 	dir := t.TempDir()
 	var out bytes.Buffer
 	newRunner := func() *Runner {
-		return &Runner{Base: srv.URL, HTTP: srv.Client(), Kmedia: kmedia.New(srv.URL, srv.URL+"/cdn", 0),
+		return &Runner{Base: srv.URL, HTTP: srv.Client(), Kmedia: kmedia.New(srv.URL, srv.URL+"/cdn", 0, testUnits),
 			Decode: decode, Parallel: 2, FoundPath: filepath.Join(dir, "found.txt"),
 			NotFoundPath: filepath.Join(dir, "not-found.txt"), Out: &out}
 	}

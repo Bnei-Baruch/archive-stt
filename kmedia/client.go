@@ -1,8 +1,8 @@
-// Package kmedia: a lesson's files by uid and its transcript as kmedia shows it (archive-unzip doc2html).
+// Package kmedia: a lesson's files by uid (from MDB, as kmedia's API gives them), its transcript as kmedia shows it
+// (archive-unzip doc2html) and its files on the CDN.
 package kmedia
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,7 +16,7 @@ import (
 // UIDRe is a kmedia (MDB) uid
 var UIDRe = regexp.MustCompile(`^[A-Za-z0-9]{8}$`)
 
-// ErrNotFound: kmedia has no such unit
+// ErrNotFound: no such public unit
 var ErrNotFound = fmt.Errorf("not found")
 
 type File struct {
@@ -41,14 +41,15 @@ type Unit struct {
 }
 
 type Client struct {
-	URL    string
+	URL    string // doc2html
 	CDNURL string
 	HTTP   *http.Client
+	Units  Units // the units and their files (MDB); nil -- ErrNoUnits
 }
 
-func New(kmediaURL, cdnURL string, timeout time.Duration) *Client {
+func New(kmediaURL, cdnURL string, timeout time.Duration, units Units) *Client {
 	return &Client{URL: strings.TrimRight(kmediaURL, "/"), CDNURL: strings.TrimRight(cdnURL, "/"),
-		HTTP: &http.Client{Timeout: timeout}}
+		HTTP: &http.Client{Timeout: timeout}, Units: units}
 }
 
 func (c *Client) get(u string, timeout time.Duration) ([]byte, int, error) {
@@ -70,53 +71,28 @@ func (c *Client) get(u string, timeout time.Duration) ([]byte, int, error) {
 	return b, res.StatusCode, err
 }
 
-// FetchUnit is the content unit with its files; ErrNotFound if kmedia has no such unit
+// FetchUnit is the content unit with its files (from MDB); ErrNotFound if there is no such public unit
 func (c *Client) FetchUnit(uid string) (*Unit, error) {
-	b, status, err := c.get(c.URL+"/backend/content_units/"+url.PathEscape(uid), 0)
-	if err != nil {
-		return nil, err
+	if c.Units == nil {
+		return nil, ErrNoUnits
 	}
-	if status == http.StatusNotFound {
-		return nil, ErrNotFound
-	}
-	if status >= 400 {
-		return nil, fmt.Errorf("kmedia: %d", status)
-	}
-	u := new(Unit)
-	return u, json.Unmarshal(b, u)
+	return c.Units.FetchUnit(uid)
 }
 
-// UnitName is the unit's name in language ("" if it has none in it); ErrNotFound if kmedia has no such unit
+// UnitName is the unit's name in language ("" if it has none in it); ErrNotFound if there is no such public unit
 func (c *Client) UnitName(uid, language string) (string, error) {
-	b, status, err := c.get(c.URL+"/backend/content_units/"+url.PathEscape(uid)+"?language="+url.QueryEscape(language), 0)
-	if err != nil {
-		return "", err
+	if c.Units == nil {
+		return "", ErrNoUnits
 	}
-	if status == http.StatusNotFound {
-		return "", ErrNotFound
-	}
-	if status >= 400 {
-		return "", fmt.Errorf("kmedia: %d", status)
-	}
-	var u Unit
-	return u.Name, json.Unmarshal(b, &u)
+	return c.Units.UnitName(uid, language)
 }
 
 // LessonParts are the lesson parts filmed on date (2006-01-02) with their files, names in language
 func (c *Client) LessonParts(date, language string) ([]Unit, error) {
-	q := url.Values{"content_type": {"LESSON_PART"}, "start_date": {date}, "end_date": {date}, "page_size": {"100"},
-		"with_files": {"true"}, "language": {language}}
-	b, status, err := c.get(c.URL+"/backend/content_units?"+q.Encode(), 0)
-	if err != nil {
-		return nil, err
+	if c.Units == nil {
+		return nil, ErrNoUnits
 	}
-	if status >= 400 {
-		return nil, fmt.Errorf("kmedia: %d", status)
-	}
-	var page struct {
-		Units []Unit `json:"content_units"`
-	}
-	return page.Units, json.Unmarshal(b, &page)
+	return c.Units.LessonParts(date, language)
 }
 
 // FetchTranscriptHTML is the transcript file as kmedia shows it

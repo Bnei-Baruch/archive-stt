@@ -10,7 +10,7 @@ name: CI/CD
 # on the jump host it may only open a tunnel to ai-tools' SSH, on ai-tools root takes it only from the jump host).
 # The same for every repo deployed to ai-tools: meant to become organization secrets.
 # Settings: secrets ARCHIVE_STT_AI_TRNS_URL, ARCHIVE_STT_AI_TRNS_KEY, ARCHIVE_STT_API_KEYS (name:key,...; empty =
-# from the host itself), ARCHIVE_STT_MDB_URL (read only; empty = words from the STT only); variables ARCHIVE_STT_DATA_DIR, ARCHIVE_STT_KMEDIA_URL, ARCHIVE_STT_CDN_URL,
+# from the host itself), ARCHIVE_STT_MDB_URL (read only, required: units and files, checked subtitles); variables ARCHIVE_STT_DATA_DIR, ARCHIVE_STT_KMEDIA_URL, ARCHIVE_STT_CDN_URL,
 # ARCHIVE_STT_PORT, ARCHIVE_STT_RAVCLIPS_ELASTIC_URL (the search index the Rav's clips are looked up in; empty =
 # Qdrant only), ARCHIVE_STT_RAVCLIPS_FROM (2006-01-02: lessons filmed from it have the Rav only recorded; empty =
 # only norav lessons).

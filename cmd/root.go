@@ -48,7 +48,7 @@ var defaults = map[string]interface{}{
 	"kmedia.cdn-url":      "https://cdn.kabbalahmedia.info",
 	"kmedia.timeout":      "30s",
 	"data.dir":            "./data",
-	"mdb.url":             "", // read only; empty = the words always from the STT
+	"mdb.url":             "", // read only, required: units and files, checked subtitles
 	// the Rav's clips in a lesson he is not in live (package ravclips): his lessons' search index (read only;
 	// empty = not asked) and the chunks in Qdrant through ai-trns (empty = not asked)
 	"ravclips.elastic-url":       "",
