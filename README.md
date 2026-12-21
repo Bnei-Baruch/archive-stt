@@ -173,59 +173,55 @@ curl -X POST 'http://127.0.0.1:8770/cus/5JBUHZoo/markup'
 
 ## Docker
 
-Образ: статический бинарник на `distroless/static` (пользователь `nonroot`, 65532), проверка здоровья —
-`archive-stt health`. Данные (SQLite и JSON) — в каталоге хоста, смонтированном в `/data`.
-`network_mode: host`: ai-trns работает на хосте напрямую, `127.0.0.1:8766` из контейнера до него доходит,
-а запуск без ключей со скрипта на хосте приходит с `127.0.0.1`, как ждёт сервис. Переменные compose
-(в shell или в `.env` рядом с `docker-compose.yml`): `ARCHIVE_STT_ENV_FILE` — настройки сервиса (по умолчанию `.env`),
-`ARCHIVE_STT_DATA_HOST` — каталог данных на хосте (`./data`), `ARCHIVE_STT_UID`/`GID` — его владелец (`65532`).
+Образ `bneibaruch/archive_stt:gh_<N>`: статический бинарник на `distroless/static` (пользователь `nonroot`, 65532)
+и статический ffmpeg; проверка здоровья — `archive-stt health` (при старте каждые 2 с, потом каждые 30 с).
+Работает в [archive-docker](https://github.com/Bnei-Baruch/archive-docker) (`docker-compose-stt.yml`), рядом с
+archive-backend:
 
+| | volume | в контейнере |
+|---|---|---|
+| база (SQLite) | `stt_data` — свой | `/data` (`data.dir`) |
+| `words/`, `align/` | `assets` — общий; nginx его раздаёт, `/assets/stt/` закрыт | `/assets/stt` (`files.dir`) |
+| копии базы | `backup` — общий | `/backup/archive-stt` |
+
+Каталоги в общих томах принадлежат 65532; их заводит деплой. Рестарты, пересоздание контейнера и
+`docker compose down` данные не трогают (`down -v` — трогает). Разовые команды — внутри контейнера, с localhost
+(запуск без ключей разрешён):
 ```bash
-# на хосте ai-tools, вместо systemd-юнита (systemctl disable --now archive-stt)
-ARCHIVE_STT_ENV_FILE=/home/archive-stt/archive-stt.env ARCHIVE_STT_DATA_HOST=/var/lib/archive-stt \
-ARCHIVE_STT_UID=$(id -u archive-stt) ARCHIVE_STT_GID=$(id -g archive-stt) docker compose up -d --build
-docker compose logs -f     # или journalctl -t archive-stt -f
+cd /root/archive-docker
+dc="docker compose -f docker-compose.yml -f docker-compose-stt.yml"
+$dc logs -f archive_stt
+$dc exec -T archive_stt /archive-stt backup /backup/archive-stt/manual.db
+$dc exec -T archive_stt /archive-stt clips - < clips-pairs.txt
 ```
 
 ## Сервер
 
-Хост ai-tools (linux/amd64), рядом с ai-trns (адрес — у админов / в секрете `AI_TOOLS_SSH_HOST`):
+Хосты архива (staging, production), каталог `/root/archive-docker`; адреса — в секретах организации
+`ARCHIVE_HOST_STAGING` / `ARCHIVE_HOST_PRODUCTION`. Настройки сервиса — в `.env` archive-docker (`ARCHIVE_STT_*`),
+MDB — локальная `postgres_mdb`, ai-trns — по сети (ai-tools `:8766`).
 
-| | |
-|---|---|
-| Бинарник | `/home/archive-stt/bin/archive-stt` (коммит — в `bin/DEPLOYED`) |
-| Настройки | `/home/archive-stt/archive-stt.env` (600; ai-trns — `http://127.0.0.1:8766`) |
-| Данные | `/var/lib/archive-stt` |
-| Сервис | systemd `archive-stt` (`scripts/archive-stt.service`), `0.0.0.0:8770`; лог — `journalctl -u archive-stt` |
-| Логи | stderr → journald (`journalctl -u archive-stt -f`); чистит сам journald по размеру (по умолчанию ≤ 10% диска, ≤ 4 ГБ на все сервисы). В Docker — тоже в journald (драйвер `journald`, `journalctl -t archive-stt`): переживают пересоздание контейнера при деплое. GET-запросы не логируются, кроме 5xx; уровень — `server.log-level` |
-| Прокси | Angie на `ngx.kab.info`, `/etc/angie/conf.d/ai-tools.conf`, `location /archive-stt/` → `:8770`, только GET |
+До переезда сервис работает и на ai-tools, как раньше: бинарник `/home/archive-stt/bin/archive-stt`, настройки
+`/home/archive-stt/archive-stt.env`, данные `/var/lib/archive-stt`, systemd `archive-stt`
+(`scripts/archive-stt.service`), прокси — Angie на `ngx.kab.info` (`/archive-stt/`, только GET). Из CI туда больше
+не деплоится.
 
 ## Деплой
 
-**GitHub Actions** → CI/CD → Run workflow (`.github/workflows/ci-cd.yml`): тесты, сборка linux/amd64, бинарник
-в `/home/archive-stt/bin`, рестарт `archive-stt`, проверка `/health`. Первый запуск сам заводит пользователя
-`archive-stt` и каталог данных. Настройки **переписываются целиком** из секретов (`ARCHIVE_STT_AI_TRNS_URL`,
-`ARCHIVE_STT_AI_TRNS_KEY`, `ARCHIVE_STT_API_KEYS`, `ARCHIVE_STT_MDB_URL`) и переменных репо (`ARCHIVE_STT_DATA_DIR`,
-`ARCHIVE_STT_KMEDIA_URL`, `ARCHIVE_STT_CDN_URL`, `ARCHIVE_STT_PORT`, `ARCHIVE_STT_RAVCLIPS_ELASTIC_URL`, `ARCHIVE_STT_RAVCLIPS_FROM`): не заданный секрет станет пустой настройкой
-(без `ARCHIVE_STT_MDB_URL` сервис не стартует). SSH — через промежуточный хост `ngx.kab.info`: секреты
-`AI_TOOLS_SSH_HOST` (ai-tools, как его видит промежуточный хост), `AI_TOOLS_SSH_JUMP_HOST`, `AI_TOOLS_SSH_KNOWN_HOSTS`
-(ключи обоих хостов), `AI_TOOLS_SSH_DEPLOY_KEY` — свой ключ деплоя (`github-actions ai-tools deploy`, 2026-11-30): на
-`ngx` он может только открыть туннель к SSH ai-tools (`command=nologin`, `permitopen`), на ai-tools root принимает его
-только с `ngx` (`from=`). Общие для всех репо, что деплоятся на ai-tools — их место в секретах организации.
+**GitHub Actions** (`.github/workflows/ci-cd.yml`):
+- push и pull request — тесты;
+- push в master — ещё образ `bneibaruch/archive_stt:gh_<N>` и `:latest` в Docker Hub; **ничего не деплоится**;
+- Actions → CI/CD → Run workflow (любая ветка) → `staging` / `production` — тесты, образ `gh_<N>` и деплой на этот
+  хост: каталоги в общих томах → копия базы работающим контейнером (`pre-deploy-*.db`, последние 5; новый образ
+  может её мигрировать) → `ARCHIVE_STT_VERSION=gh_<N>` в `.env` → `pull`, `up -d --no-deps archive_stt` → ждём
+  `healthy` до 2 минут (иначе — лог и ошибка) → `nginx -s reload` → `/archive-stt/health` через nginx.
 
-**Вручную** (`HOST` — root@ хоста ai-tools):
-```bash
-HOST=root@<ai-tools>
-make build-linux
-ssh $HOST 'mkdir -p /home/archive-stt/bin; f=/home/archive-stt/bin/archive-stt; [ ! -f $f ] || cp -a $f $f.bak.$(date +%Y%m%d%H%M%S)'
-scp archive-stt-linux-amd64 $HOST:/home/archive-stt/bin/archive-stt.new
-scp scripts/archive-stt.service $HOST:/etc/systemd/system/archive-stt.service
-ssh $HOST "mv /home/archive-stt/bin/archive-stt.new /home/archive-stt/bin/archive-stt \
-  && echo '$(git rev-parse HEAD) manual' > /home/archive-stt/bin/DEPLOYED && chown -R archive-stt: /home/archive-stt/bin \
-  && systemctl daemon-reload && systemctl restart archive-stt && sleep 2 && curl -sf localhost:8770/health"
-```
-В `archive-stt.env` — имена переменных из `.env.example` (`ARCHIVE_STT_SERVER_BIND_ADDRESS=:8770` вместо
-`ARCHIVE_STT_PORT`, `ARCHIVE_STT_SERVER_API_KEYS`, `ARCHIVE_STT_KMEDIA_CDN_URL`).
+Секреты — организации, те же, что у archive-my и archive-backend: `BBDEPLOYMENT_DOCKERHUB_USERNAME` / `_PASSWORD`,
+`ARCHIVE_HOST_STAGING` / `_PRODUCTION`, `BBDEPLOYMENT_SSH_PRIVATE_KEY`, `SSH_PROXY_HOST`, `SSH_PROXY_USERNAME`.
+
+**Откат** — на хосте: прежний `ARCHIVE_STT_VERSION` в `.env` и `$dc up -d --no-deps archive_stt`. Если новый образ
+мигрировал базу, а старый с новой схемой не работает — сначала вернуть копию `pre-deploy-*.db` в `/data`
+(контейнер остановлен).
 
 ## Массовый запуск
 
