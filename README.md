@@ -199,7 +199,7 @@ $dc exec -T archive_stt /archive-stt clips - < clips-pairs.txt
 
 Хосты архива (staging, production), каталог `/root/archive-docker`; адреса — в секретах организации
 `ARCHIVE_HOST_STAGING` / `ARCHIVE_HOST_PRODUCTION`. Настройки сервиса — в `.env` archive-docker (`ARCHIVE_STT_*`),
-MDB — локальная `postgres_mdb`, ai-trns — по сети (ai-tools `:8766`).
+MDB — локальная `postgres_mdb`, транскрипты (`doc2html`) — локальный `assets_api` через nginx (`http://nginx`), ai-trns — по сети (ai-tools `:8766`); лимиты контейнера — 4 ГБ и 2 CPU.
 
 До переезда сервис работает и на ai-tools, как раньше: бинарник `/home/archive-stt/bin/archive-stt`, настройки
 `/home/archive-stt/archive-stt.env`, данные `/var/lib/archive-stt`, systemd `archive-stt`
@@ -213,7 +213,7 @@ MDB — локальная `postgres_mdb`, ai-trns — по сети (ai-tools `
 - push в master — ещё образ `ghcr.io/bnei-baruch/archive-stt:gh_<N>` и `:latest` (GHCR, приватный пакет); **ничего не
   деплоится**;
 - Actions → CI/CD → Run workflow (любая ветка) → `staging` / `production` — тесты, образ `gh_<N>` и деплой на этот
-  хост: каталог `stt` в общем `assets` → копия базы работающим контейнером в свой том (`pre-deploy-*.db`, последние 5; новый образ
+  хост: каталог `stt` в общем `assets` → копия базы работающим контейнером в свой том (`pre-deploy-*.db`, последние 3; новый образ
   может её мигрировать) → свои строки в `.env` (ниже) → `pull`, `up -d --no-deps archive_stt` → ждём
   `healthy` до 2 минут (иначе — лог и ошибка) → `nginx -s reload` → `/archive-stt/health` через nginx.
 

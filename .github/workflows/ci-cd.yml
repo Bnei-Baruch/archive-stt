@@ -7,7 +7,7 @@ name: CI/CD
 # Nothing is deployed by a push.
 # CD: only a manual run (Actions -> CI/CD -> Run workflow, any branch; staging or production) deploys its image to
 # that archive host, in archive-docker (/root/archive-docker, docker-compose-stt.yml): its dir in the assets volume
-# for its files, a copy of the database (its own volume) by the running container (the new image may migrate it; the last 5
+# for its files, a copy of the database (its own volume) by the running container (the new image may migrate it; the last 3
 # kept), its lines in .env (below), pull, up, wait until healthy (else its log and fail), nginx reload, /health
 # through nginx.
 # .env: the deploy writes ARCHIVE_STT_IMAGE, ARCHIVE_STT_VERSION and, from the GitHub environment (staging / production) of the same
@@ -133,7 +133,7 @@ jobs:
             if [ -n "$($dc ps -q --status running archive_stt)" ]; then
               $dc exec -T archive_stt /archive-stt backup /backup/pre-deploy-$(date +%Y%m%d-%H%M%S).db
               backup=$(docker volume inspect -f '{{ .Mountpoint }}' archive-docker_stt_backup)
-              ls -1 "$backup"/pre-deploy-*.db | sort | head -n -5 | xargs -r rm -f
+              ls -1 "$backup"/pre-deploy-*.db | sort | head -n -3 | xargs -r rm -f
             fi
 
             # its lines in .env, the rest kept as is (in place: .env keeps its owner and mode); quoted: compose
