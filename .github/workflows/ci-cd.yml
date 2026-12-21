@@ -6,8 +6,11 @@ name: CI/CD
 # CD: only a manual run (Actions -> CI/CD -> Run workflow, any branch; staging or production) deploys its image to
 # that archive host, in archive-docker (/root/archive-docker, docker-compose-stt.yml): the shared volumes' dirs
 # for the service, a copy of the database by the running container (the new image may migrate it; the last 5
-# kept), ARCHIVE_STT_VERSION in .env, pull, up, wait until healthy (else its log and fail), nginx reload, /health
-# through nginx. The service's settings are in archive-docker's .env, not here.
+# kept), its lines in .env (below), pull, up, wait until healthy (else its log and fail), nginx reload, /health
+# through nginx.
+# .env: the deploy writes ARCHIVE_STT_VERSION and, from the GitHub environment (staging / production) of the same
+# name, its secrets ARCHIVE_STT_AI_TRNS_URL and ARCHIVE_STT_AI_TRNS_KEY (ai-trns as that host reaches it): a change
+# by hand on the host is undone by the next deploy. The other settings: docker-compose-stt.yml and the defaults.
 # Organization secrets, as archive-my and archive-backend: BBDEPLOYMENT_DOCKERHUB_USERNAME / _PASSWORD,
 # ARCHIVE_HOST_STAGING / _PRODUCTION, BBDEPLOYMENT_SSH_PRIVATE_KEY, SSH_PROXY_HOST, SSH_PROXY_USERNAME.
 on:
@@ -65,6 +68,7 @@ jobs:
     needs: image
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
     concurrency:
       group: deploy-${{ inputs.environment }}
       cancel-in-progress: false
@@ -79,6 +83,10 @@ jobs:
 
       - name: Deploy gh_${{ github.run_number }} to ${{ inputs.environment }}
         uses: appleboy/ssh-action@v1.0.0
+        env:
+          VERSION: gh_${{ github.run_number }}
+          AI_TRNS_URL: ${{ secrets.ARCHIVE_STT_AI_TRNS_URL }}
+          AI_TRNS_KEY: ${{ secrets.ARCHIVE_STT_AI_TRNS_KEY }}
         with:
           host: ${{ env.SSH_HOST }}
           username: root
@@ -87,6 +95,8 @@ jobs:
           proxy_username: ${{ secrets.SSH_PROXY_USERNAME }}
           proxy_key: ${{ secrets.BBDEPLOYMENT_SSH_PRIVATE_KEY }}
           command_timeout: 15m
+          # to the script as variables: the key is on no command line
+          envs: VERSION,AI_TRNS_URL,AI_TRNS_KEY
           script: |
             set -euo pipefail
             cd /root/archive-docker
@@ -106,11 +116,15 @@ jobs:
               ls -1 "$backup"/archive-stt/pre-deploy-*.db | sort | head -n -5 | xargs -r rm -f
             fi
 
-            if grep -q '^ARCHIVE_STT_VERSION=' .env; then
-              sed -i 's/^ARCHIVE_STT_VERSION=.*/ARCHIVE_STT_VERSION=gh_${{ github.run_number }}/' .env
-            else
-              echo 'ARCHIVE_STT_VERSION=gh_${{ github.run_number }}' >> .env
-            fi
+            # its lines in .env, the rest kept as is (in place: .env keeps its owner and mode); quoted: compose
+            # takes them literally
+            [ -n "$AI_TRNS_URL" ] || { echo "no ARCHIVE_STT_AI_TRNS_URL in the GitHub environment"; exit 1; }
+            tmp=$(mktemp)
+            { grep -vE '^ARCHIVE_STT_(VERSION|AI_TRNS_URL|AI_TRNS_KEY)=' .env || true
+              printf "ARCHIVE_STT_VERSION=%s\nARCHIVE_STT_AI_TRNS_URL='%s'\nARCHIVE_STT_AI_TRNS_KEY='%s'\n" \
+                "$VERSION" "$AI_TRNS_URL" "$AI_TRNS_KEY"; } > "$tmp"
+            cat "$tmp" > .env && rm -f "$tmp"
+
             $dc pull archive_stt
             $dc up -d --no-deps archive_stt
 
@@ -131,4 +145,4 @@ jobs:
             sleep 1
             curl -sf http://127.0.0.1/archive-stt/health
             echo
-            echo "archive_stt gh_${{ github.run_number }} on ${{ inputs.environment }}"
+            echo "archive_stt $VERSION on ${{ inputs.environment }}"
