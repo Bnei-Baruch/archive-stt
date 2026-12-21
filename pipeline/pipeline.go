@@ -1182,3 +1182,93 @@ func (p *Pipeline) putRavClip(run *models.Run, c models.RavClip) error {
 		End: c.End, Origin: &origin, Status: status, NeedsReview: status != "accepted", Data: data, Author: &author})
 	return err
 }
+
+// Segments are the lesson's segments by meaning (markup.Segments), of revision rev (0: the current one), in
+// language ("": the run's): the text is the transcript's words aligned on the run's when the revision is built on
+// a transcript and the alignment is kept, else the heard words; the askers of questions by the run's
+// diarization; every segment with the lesson's annotations of statuses (nil: any) overlapping it and the spans of
+// earlier lessons it plays. nil if there is no markup (in that language) or no such revision.
+func (p *Pipeline) Segments(uid, language string, rev, target, max int, statuses []string) (*models.Segments, error) {
+	seg, err := p.Store.Segmentation(uid, rev)
+	if err != nil || seg == nil {
+		return nil, err
+	}
+	run, err := p.Store.GetRun(seg.WordsRunID)
+	if err != nil || run == nil || (language != "" && language != run.Language) {
+		return nil, err
+	}
+	paras, source, err := p.segParagraphs(seg, run)
+	if err != nil {
+		return nil, err
+	}
+	d, err := p.Store.Diarization(run.ID)
+	if err != nil {
+		return nil, err
+	}
+	if d != nil {
+		for k := range paras {
+			paras[k].Asker = markup.Asker(paras[k].Paragraph, d.Paragraphs)
+		}
+	}
+	annotations, err := p.Store.Annotations(uid, models.AnnotationFilter{Statuses: statuses, To: -1})
+	if err != nil {
+		return nil, err
+	}
+	segs := markup.Segments(seg.Data.Chapters, paras, target, max)
+	markup.AttachAnnotations(segs, annotations)
+	markup.AttachReplays(segs, markup.Replays(run.Data))
+	out := &models.Segments{UID: uid, Language: run.Language, Rev: seg.Rev, Source: source, Media: run.Data.Media,
+		Run: models.DocumentRun{ID: run.ID, Created: run.Created, WordsSource: run.WordsSource,
+			SttModel: run.Data.SttModel, Batch: run.Data.Batch, Source: seg.Data.Source},
+		Params:   models.SegmentParams{TargetWords: target, MaxWords: max},
+		Segments: segs}
+	if source == common.SegFromTranscript {
+		out.Transcript = seg.Data.Transcript
+	}
+	return out, nil
+}
+
+// segParagraphs are the revision's paragraphs with their words, and where the words are from: the transcript's
+// <p> as aligned (a revision on a transcript, its alignment kept), else the heard words by the paragraphs' starts
+func (p *Pipeline) segParagraphs(seg *models.Segmentation, run *models.Run) ([]markup.SegParagraph, string, error) {
+	ps := seg.Data.Paragraphs
+	out := make([]markup.SegParagraph, len(ps))
+	for k, pa := range ps {
+		out[k].Paragraph = pa
+	}
+	if seg.Data.Source == common.SegFromTranscript && seg.Data.Transcript != nil {
+		a, err := p.Store.LoadAlignment(seg.Data.Transcript.FileUID, run.ID)
+		if err != nil {
+			return nil, "", err
+		}
+		if a != nil {
+			for k, pa := range ps {
+				if pa.I < 0 || pa.I >= len(a.Paragraphs) {
+					continue
+				}
+				for _, w := range a.Paragraphs[pa.I] {
+					if t := strings.TrimSpace(w.Text); t != "" {
+						out[k].Words = append(out[k].Words, markup.SegWord{Text: t, Start: w.Start, End: w.End})
+					}
+				}
+			}
+			return out, common.SegFromTranscript, nil
+		}
+	}
+	words, err := p.Store.LoadWords(run.FileUID, run.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	starts := make([]float64, len(ps))
+	for k, pa := range ps {
+		starts[k] = pa.Start
+	}
+	for k, ws := range markup.Split(starts, words.Words) {
+		for _, w := range ws {
+			if f := strings.Fields(w.Word); len(f) > 0 {
+				out[k].Words = append(out[k].Words, markup.SegWord{Text: strings.Join(f, " "), Start: w.Start, End: w.End})
+			}
+		}
+	}
+	return out, common.SegFromAudio, nil
+}
