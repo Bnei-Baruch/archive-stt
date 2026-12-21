@@ -47,7 +47,7 @@ ai-trns (ai-tools :8766, GPU)          MDB (Postgres, только чтение)
 
 | Код | |
 |---|---|
-| `main.go`, `cmd/` | команды (cobra) и настройки (viper): `server`, `config`, `health`, `version` |
+| `main.go`, `cmd/` | команды (cobra) и настройки (viper): `server`, `config`, `health`, `backup`, `version` |
 | `mdb/`, `subtitles/` | MDB (только чтение): выверенные VTT урока; VTT → SRT |
 | `api/` | HTTP API (`net/http`), права на запуск, CORS |
 | `pipeline/` | запуск: kmedia → задача слов → задача спикеров → сборка → запись |
@@ -125,6 +125,10 @@ ai-trns (ai-tools :8766, GPU)          MDB (Postgres, только чтение)
 | `archive-stt.db` | SQLite: `run` (запуски: файл, стадия, статус, задачи ai-trns), `diarization` (абзацы ai-trns запуска без текста: `speaker`, `label`, `reading`, `start`, `end`) и `segmentation` (ревизии абзацев и глав, без текста). Схема — миграции goose в `migrations/sqlite/`, применяются при старте, версия в `goose_db_version`; новое изменение — следующий номер с `-- +goose Up` и `-- +goose Down`, применённые не правятся |
 | `words/<file_uid>/<run>.json` | слова медиафайла: `{"words": [{word, start, end}]}` — неизменяемый слой; со `diarization` — вход для пересборки |
 | `align/<transcript_file_uid>/<run>.json` | слова транскрипта на словах запуска: для каждого `<p>` `doc2html` — его слова (через пробелы) с временем (`{t, s, e, m}`, `m`: `eq` / `sub` / нет — время из промежутка); для поиска. Пишется при сборке и пересборке |
+
+Бэкап базы на ходу: `archive-stt backup <файл>` — `VACUUM INTO` с соединения только для чтения (сервер не
+останавливается), проверка копии (`quick_check`), затем атомарная замена файла. `words/` и `align/` в него не
+входят: файлы только добавляются.
 
 ## Доступ
 
