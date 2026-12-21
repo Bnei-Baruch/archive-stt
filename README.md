@@ -53,7 +53,7 @@ ai-trns (ai-tools :8766, GPU)          MDB (Postgres, только чтение)
 | `pipeline/` | запуск: kmedia → задача слов → задача спикеров → сборка → запись |
 | `markup/` | разметка из абзацев ai-trns и (если есть) размеченного транскрипта; выравнивание (`textdiff.go`); документ |
 | `aitrns/`, `kmedia/` | клиенты ai-trns и kmedia: юниты и файлы — из MDB (`kmedia/mdb.go`), doc2html, CDN |
-| `store/`, `migrations/` | SQLite и файлы слов; схема БД |
+| `store/`, `migrations/` | SQLite и файлы слов; схема БД — миграции goose (`migrations/sqlite/`) |
 | `models/`, `common/` | типы данных и константы (роли, статусы) |
 
 ## Документ разметки
@@ -122,7 +122,7 @@ ai-trns (ai-tools :8766, GPU)          MDB (Postgres, только чтение)
 
 | | |
 |---|---|
-| `archive-stt.db` | SQLite: `run` (запуски: файл, стадия, статус, задачи ai-trns), `diarization` (абзацы ai-trns запуска без текста: `speaker`, `label`, `reading`, `start`, `end`) и `segmentation` (ревизии абзацев и глав, без текста). Схема — `migrations/`, применяется при старте |
+| `archive-stt.db` | SQLite: `run` (запуски: файл, стадия, статус, задачи ai-trns), `diarization` (абзацы ai-trns запуска без текста: `speaker`, `label`, `reading`, `start`, `end`) и `segmentation` (ревизии абзацев и глав, без текста). Схема — миграции goose в `migrations/sqlite/`, применяются при старте, версия в `goose_db_version`; новое изменение — следующий номер с `-- +goose Up` и `-- +goose Down`, применённые не правятся |
 | `words/<file_uid>/<run>.json` | слова медиафайла: `{"words": [{word, start, end}]}` — неизменяемый слой; со `diarization` — вход для пересборки |
 | `align/<transcript_file_uid>/<run>.json` | слова транскрипта на словах запуска: для каждого `<p>` `doc2html` — его слова (через пробелы) с временем (`{t, s, e, m}`, `m`: `eq` / `sub` / нет — время из промежутка); для поиска. Пишется при сборке и пересборке |
 
