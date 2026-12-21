@@ -17,8 +17,6 @@ import (
 	"github.com/Bnei-Baruch/archive-stt/aitrns"
 	"github.com/Bnei-Baruch/archive-stt/api"
 	"github.com/Bnei-Baruch/archive-stt/audiomatch"
-	"github.com/Bnei-Baruch/archive-stt/kmedia"
-	"github.com/Bnei-Baruch/archive-stt/mdb"
 	"github.com/Bnei-Baruch/archive-stt/models"
 	"github.com/Bnei-Baruch/archive-stt/pipeline"
 	"github.com/Bnei-Baruch/archive-stt/recorded"
@@ -43,7 +41,13 @@ func NewPipeline() (*pipeline.Pipeline, error) {
 	if err != nil {
 		return nil, err
 	}
-	km := kmedia.New(viper.GetString("kmedia.url"), viper.GetString("kmedia.cdn-url"), viper.GetDuration("kmedia.timeout"))
+	// MDB: the lesson's units and files, its checked subtitles
+	m := openMDB()
+	if m == nil {
+		s.Close()
+		return nil, errors.New("no mdb.url: a lesson's files are read from MDB")
+	}
+	km := newKmedia(m)
 	ai := aitrns.New(viper.GetString("ai-trns.url"), viper.GetString("ai-trns.key"), viper.GetDuration("ai-trns.timeout"))
 	p := &pipeline.Pipeline{
 		Store:        s,
@@ -67,16 +71,7 @@ func NewPipeline() (*pipeline.Pipeline, error) {
 		slog.Warn("no ffmpeg: lessons marked recorded are not matched with the earlier lesson, the Rav's clips " +
 			"are not looked for (no hosts)")
 	}
-	if u := viper.GetString("mdb.url"); u != "" {
-		m, err := mdb.Open(u)
-		if err != nil {
-			s.Close()
-			return nil, err
-		}
-		p.Subtitles = m
-	} else {
-		slog.Warn("no mdb.url: the words always come from the STT, checked subtitles are not looked for")
-	}
+	p.Subtitles = m
 	return p, nil
 }
 

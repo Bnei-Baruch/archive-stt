@@ -48,7 +48,7 @@ Qdrant (through ai-trns), then by sound.
 	Args: cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		uid := args[0]
-		km := kmedia.New(viper.GetString("kmedia.url"), viper.GetString("kmedia.cdn-url"), viper.GetDuration("kmedia.timeout"))
+		km := newKmedia(openMDB())
 		ai := aitrns.New(viper.GetString("ai-trns.url"), viper.GetString("ai-trns.key"), viper.GetDuration("ai-trns.timeout"))
 		f := newRavClips(ai, km)
 		if f == nil {

@@ -27,7 +27,7 @@ cdn-url="https://cdn.kabbalahmedia.info"   # the audio for ai-trns (the host mus
 timeout="30s"
 
 [mdb]
-url=""               # MDB, read only (postgres://...): a lesson's checked subtitles; empty = words from the STT only
+url=""               # MDB, read only (postgres://...): units and files, checked subtitles; required
 
 [data]
 dir="./data"         # SQLite and the words files; nothing is removed

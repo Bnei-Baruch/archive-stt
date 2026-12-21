@@ -7,9 +7,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 
-	"github.com/Bnei-Baruch/archive-stt/kmedia"
 	"github.com/Bnei-Baruch/archive-stt/links"
 )
 
@@ -82,8 +80,7 @@ func linksFn(cmd *cobra.Command, args []string) {
 		fmt.Fprintf(os.Stderr, "skipped: %s: %s\n", b.URL, b.Reason)
 	}
 
-	r := &links.Runner{Kmedia: kmedia.New(viper.GetString("kmedia.url"), viper.GetString("kmedia.cdn-url"),
-		viper.GetDuration("kmedia.timeout")),
+	r := &links.Runner{Kmedia: newKmedia(openMDB()),
 		Again: fl.again, DryRun: fl.dryRun, FoundPath: fl.found, NotFoundPath: fl.notFound, Out: os.Stdout}
 	todo, err := r.Prepare(all)
 	if err != nil {

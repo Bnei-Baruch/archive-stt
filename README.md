@@ -13,7 +13,7 @@ Go, один статический бинарник; данные — SQLite и
         │ POST /cus/{uid}/markup                                        │ GET (https)
         ▼                                                          ▼
 archive-stt  (ai-tools :8770)  ◀──── только GET ──── Angie: https://ai-tools.kab.info/archive-stt/
-   │  1. kmedia: файлы урока (аудио, транскрипт); MDB: выверенные субтитры (VTT до 2027)
+   │  1. MDB: юнит и файлы урока, выверенные субтитры (VTT до 2027); kmedia: транскрипт (doc2html)
    │  2. ai-trns POST /jobs            → слова (SRT)          — пропускается, если есть VTT: SRT из него
    │  3. ai-trns POST /diarize/words   → слова со временем (?format=json) + абзацы: спикер, reading (?format=paragraphs)
    │  4. сборка разметки (markup/), запись в ARCHIVE_STT_DATA_DIR
@@ -30,8 +30,9 @@ ai-trns (ai-tools :8766, GPU)          MDB (Postgres, только чтение)
   2027 года (выверены людьми, на них дообучают модель), — слова берутся из них: VTT → SRT → сразу
   `/diarize/words`, без `/jobs`; запуск `words_source = vtt`, `vtt_file_uid`. Время каждого слова всё равно
   выравнивается по аудио. В части VTT иврит сохранён в визуальном порядке (`.שלום`): ведущая `.,!?:;` переносится
-  в конец строки. Без `mdb.url` VTT не ищется. Ошибка MDB или CDN → `502`, пустой VTT → STT.
-- **archive-stt** (здесь): файлы урока из kmedia, цепочка задач, сборка разметки, хранение и отдача.
+  в конец строки. Ошибка MDB или CDN → `502`, пустой VTT → STT.
+- **archive-stt** (здесь): юнит и файлы урока из MDB (как их отдаёт API kmedia: юнит и файлы публичные —
+  `secure = 0`, `published`, файлы не удалены), цепочка задач, сборка разметки, хранение и отдача.
   Ответ ai-trns сохраняется сразу — слова (`words/`) и диаризация (таблица `diarization`: абзацы
   `?format=paragraphs` без текста и слов): там задачи удаляются через несколько дней, а разметку можно
   пересобрать без GPU. Слова абзаца — слова его отрезка времени; текст абзацев не хранится, документ без
@@ -51,7 +52,7 @@ ai-trns (ai-tools :8766, GPU)          MDB (Postgres, только чтение)
 | `api/` | HTTP API (`net/http`), права на запуск, CORS |
 | `pipeline/` | запуск: kmedia → задача слов → задача спикеров → сборка → запись |
 | `markup/` | разметка из абзацев ai-trns и (если есть) размеченного транскрипта; выравнивание (`textdiff.go`); документ |
-| `aitrns/`, `kmedia/` | клиенты ai-trns и kmedia |
+| `aitrns/`, `kmedia/` | клиенты ai-trns и kmedia: юниты и файлы — из MDB (`kmedia/mdb.go`), doc2html, CDN |
 | `store/`, `migrations/` | SQLite и файлы слов; схема БД |
 | `models/`, `common/` | типы данных и константы (роли, статусы) |
 
@@ -148,10 +149,10 @@ ai-trns (ai-tools :8766, GPU)          MDB (Postgres, только чтение)
 | `ai-trns.url` | `http://127.0.0.1:8766` | |
 | `ai-trns.key` | | сервисный ключ ai-trns (его `AI_TRNS_API_KEYS`, имя `archive-stt`) |
 | `ai-trns.timeout` | `60s` | |
-| `kmedia.url` | `https://kabbalahmedia.info` | |
+| `kmedia.url` | `https://kabbalahmedia.info` | только транскрипт (`/assets/api/doc2html`) |
 | `kmedia.cdn-url` | `https://cdn.kabbalahmedia.info` | аудио для ai-trns (хост должен быть в его `AI_TRNS_ALLOWED_URL_HOSTS`) |
 | `kmedia.timeout` | `30s` | |
-| `mdb.url` | пусто | MDB только для чтения (`postgres://…`): выверенные субтитры урока; пусто — слова только из STT |
+| `mdb.url` | пусто | MDB только для чтения (`postgres://…`): юниты и их файлы, выверенные субтитры урока. **Обязателен** для `server` (без него не стартует); команды без него падают, как только им нужен юнит |
 | `data.dir` | `./data` | хранилище |
 
 ## Локальный запуск
@@ -201,7 +202,7 @@ docker compose logs -f     # или journalctl -t archive-stt -f
 `archive-stt` и каталог данных. Настройки **переписываются целиком** из секретов (`ARCHIVE_STT_AI_TRNS_URL`,
 `ARCHIVE_STT_AI_TRNS_KEY`, `ARCHIVE_STT_API_KEYS`, `ARCHIVE_STT_MDB_URL`) и переменных репо (`ARCHIVE_STT_DATA_DIR`,
 `ARCHIVE_STT_KMEDIA_URL`, `ARCHIVE_STT_CDN_URL`, `ARCHIVE_STT_PORT`, `ARCHIVE_STT_RAVCLIPS_ELASTIC_URL`, `ARCHIVE_STT_RAVCLIPS_FROM`): не заданный секрет станет пустой настройкой
-(без `ARCHIVE_STT_MDB_URL` — слова только из STT). SSH — через промежуточный хост `ngx.kab.info`: секреты
+(без `ARCHIVE_STT_MDB_URL` сервис не стартует). SSH — через промежуточный хост `ngx.kab.info`: секреты
 `AI_TOOLS_SSH_HOST` (ai-tools, как его видит промежуточный хост), `AI_TOOLS_SSH_JUMP_HOST`, `AI_TOOLS_SSH_KNOWN_HOSTS`
 (ключи обоих хостов), `AI_TOOLS_SSH_DEPLOY_KEY` — свой ключ деплоя (`github-actions ai-tools deploy`, 2026-11-30): на
 `ngx` он может только открыть туннель к SSH ai-tools (`command=nologin`, `permitopen`), на ai-tools root принимает его

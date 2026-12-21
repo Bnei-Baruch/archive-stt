@@ -7,11 +7,9 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 
 	"github.com/Bnei-Baruch/archive-stt/audiomatch"
 	"github.com/Bnei-Baruch/archive-stt/drawings"
-	"github.com/Bnei-Baruch/archive-stt/kmedia"
 )
 
 var drawingsFlags struct {
@@ -76,8 +74,7 @@ func drawingsFn(cmd *cobra.Command, args []string) {
 	if err != nil {
 		fatal("%v", err)
 	}
-	r := &drawings.Runner{Kmedia: kmedia.New(viper.GetString("kmedia.url"), viper.GetString("kmedia.cdn-url"),
-		viper.GetDuration("kmedia.timeout")),
+	r := &drawings.Runner{Kmedia: newKmedia(openMDB()),
 		Python: fl.python, Script: fl.script, Args: strings.Fields(fl.args), Work: fl.work, Keep: fl.keep,
 		Again: fl.again, DryRun: fl.dryRun, Decode: audiomatch.Decode, FoundPath: fl.found, NotFoundPath: fl.notFound, Out: os.Stdout}
 	todo, err := r.Prepare(units)
