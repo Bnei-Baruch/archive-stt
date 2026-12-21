@@ -180,7 +180,7 @@ archive-backend:
 
 | | volume | в контейнере |
 |---|---|---|
-| база (SQLite) | `stt_data` — свой | `/data` (`data.dir`) |
+| база (SQLite) | `stt_db` — свой | `/db` (`data.dir`) |
 | `words/`, `align/` | `assets` — общий; nginx его раздаёт, `/assets/stt/` закрыт | `/assets/stt` (`files.dir`) |
 | копии базы | `backup` — общий | `/backup/archive-stt` |
 
@@ -220,7 +220,7 @@ MDB — локальная `postgres_mdb`, ai-trns — по сети (ai-tools `
 `ARCHIVE_HOST_STAGING` / `_PRODUCTION`, `BBDEPLOYMENT_SSH_PRIVATE_KEY`, `SSH_PROXY_HOST`, `SSH_PROXY_USERNAME`.
 
 **Откат** — на хосте: прежний `ARCHIVE_STT_VERSION` в `.env` и `$dc up -d --no-deps archive_stt`. Если новый образ
-мигрировал базу, а старый с новой схемой не работает — сначала вернуть копию `pre-deploy-*.db` в `/data`
+мигрировал базу, а старый с новой схемой не работает — сначала вернуть копию `pre-deploy-*.db` в `/db`
 (контейнер остановлен).
 
 ## Массовый запуск
