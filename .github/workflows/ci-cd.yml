@@ -6,8 +6,8 @@ name: CI/CD
 # yet). The package is private: the deploy logs the host in for the pull with the run's token, then forgets it.
 # Nothing is deployed by a push.
 # CD: only a manual run (Actions -> CI/CD -> Run workflow, any branch; staging or production) deploys its image to
-# that archive host, in archive-docker (/root/archive-docker, docker-compose-stt.yml): the shared volumes' dirs
-# for the service, a copy of the database by the running container (the new image may migrate it; the last 5
+# that archive host, in archive-docker (/root/archive-docker, docker-compose-stt.yml): its dir in the assets volume
+# for its files, a copy of the database (its own volume) by the running container (the new image may migrate it; the last 5
 # kept), its lines in .env (below), pull, up, wait until healthy (else its log and fail), nginx reload, /health
 # through nginx.
 # .env: the deploy writes ARCHIVE_STT_IMAGE, ARCHIVE_STT_VERSION and, from the GitHub environment (staging / production) of the same
@@ -124,17 +124,16 @@ jobs:
             dc="docker compose -f docker-compose.yml -f docker-compose-stt.yml"
             uid=65532 # the image's nonroot user
 
-            # its dirs in the shared volumes (root's): the words and align files, the database's copies
+            # its dir in the shared assets volume (root's): the words and align files
             assets=$(docker volume inspect -f '{{ .Mountpoint }}' archive-docker_assets)
-            backup=$(docker volume inspect -f '{{ .Mountpoint }}' archive-docker_backup)
-            for d in "$assets/stt" "$backup/archive-stt"; do
-              [ -d "$d" ] || { mkdir -p "$d" && chown $uid:$uid "$d"; }
-            done
+            [ -d "$assets/stt" ] || { mkdir -p "$assets/stt" && chown $uid:$uid "$assets/stt"; }
 
-            # a copy of the database before the new image (its migrations) starts; none on the first deploy
+            # a copy of the database before the new image (its migrations) starts, in its own volume stt_backup;
+            # none on the first deploy
             if [ -n "$($dc ps -q --status running archive_stt)" ]; then
-              $dc exec -T archive_stt /archive-stt backup /backup/archive-stt/pre-deploy-$(date +%Y%m%d-%H%M%S).db
-              ls -1 "$backup"/archive-stt/pre-deploy-*.db | sort | head -n -5 | xargs -r rm -f
+              $dc exec -T archive_stt /archive-stt backup /backup/pre-deploy-$(date +%Y%m%d-%H%M%S).db
+              backup=$(docker volume inspect -f '{{ .Mountpoint }}' archive-docker_stt_backup)
+              ls -1 "$backup"/pre-deploy-*.db | sort | head -n -5 | xargs -r rm -f
             fi
 
             # its lines in .env, the rest kept as is (in place: .env keeps its owner and mode); quoted: compose

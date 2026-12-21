@@ -182,16 +182,16 @@ archive-backend:
 |---|---|---|
 | база (SQLite) | `stt_db` — свой | `/db` (`data.dir`) |
 | `words/`, `align/` | `assets` — общий; nginx его раздаёт, `/assets/stt/` закрыт | `/assets/stt` (`files.dir`) |
-| копии базы | `backup` — общий | `/backup/archive-stt` |
+| копии базы | `stt_backup` — свой (не общий `backup`: тот уходит на «чемоданы») | `/backup` |
 
-Каталоги в общих томах принадлежат 65532; их заводит деплой. Рестарты, пересоздание контейнера и
+Каталог `stt` в общем томе `assets` принадлежит 65532, его заводит деплой; свои тома получают этого владельца из образа. Рестарты, пересоздание контейнера и
 `docker compose down` данные не трогают (`down -v` — трогает). Разовые команды — внутри контейнера, с localhost
 (запуск без ключей разрешён):
 ```bash
 cd /root/archive-docker
 dc="docker compose -f docker-compose.yml -f docker-compose-stt.yml"
 $dc logs -f archive_stt
-$dc exec -T archive_stt /archive-stt backup /backup/archive-stt/manual.db
+$dc exec -T archive_stt /archive-stt backup /backup/manual.db
 $dc exec -T archive_stt /archive-stt clips - < clips-pairs.txt
 ```
 
@@ -213,7 +213,7 @@ MDB — локальная `postgres_mdb`, ai-trns — по сети (ai-tools `
 - push в master — ещё образ `ghcr.io/bnei-baruch/archive-stt:gh_<N>` и `:latest` (GHCR, приватный пакет); **ничего не
   деплоится**;
 - Actions → CI/CD → Run workflow (любая ветка) → `staging` / `production` — тесты, образ `gh_<N>` и деплой на этот
-  хост: каталоги в общих томах → копия базы работающим контейнером (`pre-deploy-*.db`, последние 5; новый образ
+  хост: каталог `stt` в общем `assets` → копия базы работающим контейнером в свой том (`pre-deploy-*.db`, последние 5; новый образ
   может её мигрировать) → свои строки в `.env` (ниже) → `pull`, `up -d --no-deps archive_stt` → ждём
   `healthy` до 2 минут (иначе — лог и ошибка) → `nginx -s reload` → `/archive-stt/health` через nginx.
 
