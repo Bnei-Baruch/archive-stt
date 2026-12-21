@@ -118,7 +118,7 @@ ai-trns (ai-tools :8766, GPU)          MDB (Postgres, только чтение)
 
 ## Хранилище
 
-`data.dir` (`ARCHIVE_STT_DATA_DIR`), ничего не удаляется:
+`data.dir` (`ARCHIVE_STT_DATA_DIR`) — база; файлы `words/` и `align/` — в `files.dir` (`ARCHIVE_STT_FILES_DIR`), если он задан, иначе там же. Ничего не удаляется:
 
 | | |
 |---|---|
@@ -157,7 +157,8 @@ ai-trns (ai-tools :8766, GPU)          MDB (Postgres, только чтение)
 | `kmedia.cdn-url` | `https://cdn.kabbalahmedia.info` | аудио для ai-trns (хост должен быть в его `AI_TRNS_ALLOWED_URL_HOSTS`) |
 | `kmedia.timeout` | `30s` | |
 | `mdb.url` | пусто | MDB только для чтения (`postgres://…`): юниты и их файлы, выверенные субтитры урока. **Обязателен** для `server` (без него не стартует); команды без него падают, как только им нужен юнит |
-| `data.dir` | `./data` | хранилище |
+| `data.dir` | `./data` | база (SQLite) |
+| `files.dir` | пусто | файлы `words/` и `align/` отдельно от базы (в Docker — `/assets/stt`); пусто — `data.dir` |
 
 ## Локальный запуск
 

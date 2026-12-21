@@ -47,8 +47,9 @@ var defaults = map[string]interface{}{
 	"kmedia.url":          "https://kabbalahmedia.info",
 	"kmedia.cdn-url":      "https://cdn.kabbalahmedia.info",
 	"kmedia.timeout":      "30s",
-	"data.dir":            "./data",
-	"mdb.url":             "", // read only, required: units and files, checked subtitles
+	"data.dir":            "./data", // the database (SQLite)
+	"files.dir":           "",       // the words and align files; empty = data.dir
+	"mdb.url":             "",       // read only, required: units and files, checked subtitles
 	// the Rav's clips in a lesson he is not in live (package ravclips): his lessons' search index (read only;
 	// empty = not asked) and the chunks in Qdrant through ai-trns (empty = not asked)
 	"ravclips.elastic-url":       "",

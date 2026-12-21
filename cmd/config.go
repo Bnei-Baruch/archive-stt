@@ -30,7 +30,10 @@ timeout="30s"
 url=""               # MDB, read only (postgres://...): units and files, checked subtitles; required
 
 [data]
-dir="./data"         # SQLite and the words files; nothing is removed
+dir="./data"         # SQLite (and the words and align files unless files.dir); nothing is removed
+
+[files]
+dir=""               # the words and align files apart from the database (docker: /assets/stt); empty = data.dir
 
 [markup]
 ssh=""               # archive-stt markup: the server for the SSH tunnel, user@host

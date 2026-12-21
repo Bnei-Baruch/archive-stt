@@ -41,6 +41,9 @@ func NewPipeline() (*pipeline.Pipeline, error) {
 	if err != nil {
 		return nil, err
 	}
+	if f := viper.GetString("files.dir"); f != "" {
+		s.Files = f
+	}
 	// MDB: the lesson's units and files, its checked subtitles
 	m := openMDB()
 	if m == nil {

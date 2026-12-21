@@ -32,9 +32,10 @@ import (
 )
 
 type Store struct {
-	Dir string
-	DB  *sql.DB // the writer: one connection, SQLite takes one writer at a time
-	RO  *sql.DB // the readers: WAL lets them read while the writer writes
+	Dir   string  // the database
+	Files string  // the words and align files: Dir unless set apart (files.dir)
+	DB    *sql.DB // the writer: one connection, SQLite takes one writer at a time
+	RO    *sql.DB // the readers: WAL lets them read while the writer writes
 }
 
 const readers = 8
@@ -63,16 +64,16 @@ func Open(dir string) (*Store, error) {
 	}
 	ro.SetMaxOpenConns(readers)
 	ro.SetMaxIdleConns(readers)
-	return &Store{Dir: dir, DB: db, RO: ro}, nil
+	return &Store{Dir: dir, Files: dir, DB: db, RO: ro}, nil
 }
 
 func (s *Store) Close() error {
 	return errors.Join(s.RO.Close(), s.DB.Close())
 }
 
-// Path is a path under the data dir
+// Path is a path under the files dir
 func (s *Store) Path(parts ...string) string {
-	return filepath.Join(append([]string{s.Dir}, parts...)...)
+	return filepath.Join(append([]string{s.Files}, parts...)...)
 }
 
 // words: the immutable layer
