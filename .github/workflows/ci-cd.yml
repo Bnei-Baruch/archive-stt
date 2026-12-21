@@ -1,23 +1,40 @@
 name: CI/CD
 
 # CI: every push and pull request runs the tests.
-# CD: only a manual run (Actions -> CI/CD -> Run workflow, any branch) deploys that commit to the ai-tools host,
-# next to ai-trns: the binary /home/archive-stt/bin/archive-stt (linux/amd64, built here), settings
-# /home/archive-stt/archive-stt.env (written here from the repo's secrets and variables), data in
-# ARCHIVE_STT_DATA_DIR, systemd unit archive-stt. The first run sets the host up (user, data dir, unit).
-# SSH goes through a jump host (ngx) to ai-tools -- secrets AI_TOOLS_SSH_HOST (ai-tools as the jump host sees it),
-# AI_TOOLS_SSH_JUMP_HOST, AI_TOOLS_SSH_KNOWN_HOSTS (both hosts' keys), AI_TOOLS_SSH_DEPLOY_KEY (a key only for this:
-# on the jump host it may only open a tunnel to ai-tools' SSH, on ai-tools root takes it only from the jump host).
-# The same for every repo deployed to ai-tools: meant to become organization secrets.
-# Settings: secrets ARCHIVE_STT_AI_TRNS_URL, ARCHIVE_STT_AI_TRNS_KEY, ARCHIVE_STT_API_KEYS (name:key,...; empty =
-# from the host itself), ARCHIVE_STT_MDB_URL (read only, required: units and files, checked subtitles); variables ARCHIVE_STT_DATA_DIR, ARCHIVE_STT_KMEDIA_URL, ARCHIVE_STT_CDN_URL,
-# ARCHIVE_STT_PORT, ARCHIVE_STT_RAVCLIPS_ELASTIC_URL (the search index the Rav's clips are looked up in; empty =
-# Qdrant only), ARCHIVE_STT_RAVCLIPS_FROM (2006-01-02: lessons filmed from it have the Rav only recorded; empty =
-# only norav lessons).
+# Image: a push to master and every manual run build ghcr.io/bnei-baruch/archive-stt:gh_<run number> (and :latest
+# from master) and push it to GitHub's registry (GHCR; for now: bneibaruch/archive_stt on Docker Hub is not there
+# yet). The package is private: the deploy logs the host in for the pull with the run's token, then forgets it.
+# Nothing is deployed by a push.
+# CD: only a manual run (Actions -> CI/CD -> Run workflow, any branch; staging or production) deploys its image to
+# that archive host, in archive-docker (/root/archive-docker, docker-compose-stt.yml): its dir in the assets volume
+# for its files, a copy of the database (its own volume) by the running container (the new image may migrate it; the last 3
+# kept), its lines in .env (below), pull, up, wait until healthy (else its log and fail), nginx reload, /health
+# through nginx.
+# .env: the deploy writes ARCHIVE_STT_IMAGE, ARCHIVE_STT_VERSION and, from the GitHub environment (staging / production) of the same
+# name, its secrets ARCHIVE_STT_AI_TRNS_URL and ARCHIVE_STT_AI_TRNS_KEY (ai-trns as that host reaches it): a change
+# by hand on the host is undone by the next deploy. The other settings: docker-compose-stt.yml and the defaults.
+# Organization secrets, as archive-my and archive-backend: ARCHIVE_HOST_STAGING / _PRODUCTION,
+# BBDEPLOYMENT_SSH_PRIVATE_KEY, SSH_PROXY_HOST, SSH_PROXY_USERNAME.
 on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Deploy to'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+
+# the token reads the repo; the image job also writes the package, the deploy reads it (the hosts take their own key)
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/bnei-baruch/archive-stt
 
 jobs:
   test:
@@ -33,88 +50,125 @@ jobs:
 
       - run: go test -race -count=1 ./...
 
-  deploy:
+  image:
     needs: test
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
-    concurrency:
-      group: deploy
-      cancel-in-progress: false
-    env:
-      HOST: deploy
-      HOME_DIR: /home/archive-stt
-      BIN: /home/archive-stt/bin
-      DATA_DIR: ${{ vars.ARCHIVE_STT_DATA_DIR }}
-      PORT: ${{ vars.ARCHIVE_STT_PORT }}
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up SSH
-        env:
-          SSH_KEY: ${{ secrets.AI_TOOLS_SSH_DEPLOY_KEY }}
-          KNOWN_HOSTS: ${{ secrets.AI_TOOLS_SSH_KNOWN_HOSTS }}
-          DEPLOY_HOST: ${{ secrets.AI_TOOLS_SSH_HOST }}
-          JUMP_HOST: ${{ secrets.AI_TOOLS_SSH_JUMP_HOST }}
-        run: |
-          mkdir -p ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/id_deploy
-          printf '%s\n' \
-            "Host jump" "  HostName $JUMP_HOST" "  User root" "  IdentityFile ~/.ssh/id_deploy" "  IdentitiesOnly yes" \
-            "  LogLevel ERROR" \
-            "Host deploy" "  HostName $DEPLOY_HOST" "  User root" "  IdentityFile ~/.ssh/id_deploy" "  IdentitiesOnly yes" \
-            "  ProxyJump jump" "  LogLevel ERROR" > ~/.ssh/config
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Set up the host (first run only does anything)
-        run: |
-          ssh "$HOST" "set -e
-            id archive-stt >/dev/null 2>&1 || useradd --system --create-home --home-dir $HOME_DIR --shell /usr/sbin/nologin archive-stt
-            mkdir -p $BIN $DATA_DIR && chown archive-stt: $DATA_DIR"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          # :latest only from master: a branch deployed by hand does not move it
+          tags: |
+            ${{ env.IMAGE }}:gh_${{ github.run_number }}
+            ${{ github.ref == 'refs/heads/master' && format('{0}:latest', env.IMAGE) || '' }}
+          # the package is linked to this repo (and its access)
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          build-args: |
+            PRE_RELEASE=gh_${{ github.run_number }}
 
-      - name: Settings
+  deploy:
+    needs: image
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      packages: read
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    steps:
+      - name: Host
+        run: |
+          if [[ "${{ inputs.environment }}" == "production" ]]; then
+            echo "SSH_HOST=${{ secrets.ARCHIVE_HOST_PRODUCTION }}" >> "$GITHUB_ENV"
+          else
+            echo "SSH_HOST=${{ secrets.ARCHIVE_HOST_STAGING }}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Deploy gh_${{ github.run_number }} to ${{ inputs.environment }}
+        uses: appleboy/ssh-action@v1.0.0
         env:
+          IMAGE: ${{ env.IMAGE }}
+          VERSION: gh_${{ github.run_number }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AI_TRNS_URL: ${{ secrets.ARCHIVE_STT_AI_TRNS_URL }}
           AI_TRNS_KEY: ${{ secrets.ARCHIVE_STT_AI_TRNS_KEY }}
-          API_KEYS: ${{ secrets.ARCHIVE_STT_API_KEYS }}
-          MDB_URL: ${{ secrets.ARCHIVE_STT_MDB_URL }}
-          KMEDIA_URL: ${{ vars.ARCHIVE_STT_KMEDIA_URL }}
-          CDN_URL: ${{ vars.ARCHIVE_STT_CDN_URL }}
-          RAVCLIPS_ELASTIC_URL: ${{ vars.ARCHIVE_STT_RAVCLIPS_ELASTIC_URL }}
-          RAVCLIPS_FROM: ${{ vars.ARCHIVE_STT_RAVCLIPS_FROM }}
-        run: |
-          # through stdin: the keys are not on any command line
-          printf '%s\n' \
-            "ARCHIVE_STT_AI_TRNS_URL=$AI_TRNS_URL" "ARCHIVE_STT_AI_TRNS_KEY=$AI_TRNS_KEY" \
-            "ARCHIVE_STT_SERVER_API_KEYS=$API_KEYS" "ARCHIVE_STT_SERVER_BIND_ADDRESS=:$PORT" \
-            "ARCHIVE_STT_DATA_DIR=$DATA_DIR" "ARCHIVE_STT_KMEDIA_URL=$KMEDIA_URL" "ARCHIVE_STT_KMEDIA_CDN_URL=$CDN_URL" \
-            "ARCHIVE_STT_MDB_URL=$MDB_URL" \
-            "ARCHIVE_STT_RAVCLIPS_ELASTIC_URL=$RAVCLIPS_ELASTIC_URL" "ARCHIVE_STT_RAVCLIPS_FROM=$RAVCLIPS_FROM" \
-            | ssh "$HOST" "umask 077 && cat > $HOME_DIR/archive-stt.env && chown archive-stt: $HOME_DIR/archive-stt.env"
-
-      - uses: actions/setup-go@v6
         with:
-          go-version-file: go.mod
+          host: ${{ env.SSH_HOST }}
+          username: root
+          key: ${{ secrets.BBDEPLOYMENT_SSH_PRIVATE_KEY }}
+          proxy_host: ${{ secrets.SSH_PROXY_HOST }}
+          proxy_username: ${{ secrets.SSH_PROXY_USERNAME }}
+          proxy_key: ${{ secrets.BBDEPLOYMENT_SSH_PRIVATE_KEY }}
+          command_timeout: 15m
+          # to the script as variables: the key is on no command line
+          envs: IMAGE,VERSION,REGISTRY_USER,REGISTRY_TOKEN,AI_TRNS_URL,AI_TRNS_KEY
+          script: |
+            set -euo pipefail
+            cd /root/archive-docker
+            dc="docker compose -f docker-compose.yml -f docker-compose-stt.yml"
+            uid=65532 # the image's nonroot user
 
-      - name: Build
-        run: |
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
-            -ldflags "-s -w -X github.com/Bnei-Baruch/archive-stt/version.PreRelease=${GITHUB_SHA::7}" -o archive-stt .
+            # its dir in the shared assets volume (root's): the words and align files
+            assets=$(docker volume inspect -f '{{ .Mountpoint }}' archive-docker_assets)
+            [ -d "$assets/stt" ] || { mkdir -p "$assets/stt" && chown $uid:$uid "$assets/stt"; }
 
-      - name: Deploy
-        run: |
-          ts=$(date +%Y%m%d%H%M%S)
-          # the running binary is kept; the last 5 of the deploy's own
-          ssh "$HOST" "[ ! -f $BIN/archive-stt ] || cp -a $BIN/archive-stt $BIN/archive-stt.bak.ci.$ts; \
-            ls -d $BIN/archive-stt.bak.ci.* 2>/dev/null | sort | head -n -5 | xargs -r rm -f"
-          rsync -a archive-stt "$HOST:$BIN/archive-stt.new"
-          scp scripts/archive-stt.service "$HOST:/etc/systemd/system/archive-stt.service"
-          ssh "$HOST" "set -e
-            mv $BIN/archive-stt.new $BIN/archive-stt && chown -R archive-stt: $BIN
-            echo '${{ github.sha }} ${{ github.ref_name }}' > $BIN/DEPLOYED
-            systemctl daemon-reload && systemctl enable -q archive-stt && systemctl restart archive-stt"
+            # a copy of the database before the new image (its migrations) starts, in its own volume stt_backup;
+            # none on the first deploy
+            if [ -n "$($dc ps -q --status running archive_stt)" ]; then
+              $dc exec -T archive_stt /archive-stt backup /backup/pre-deploy-$(date +%Y%m%d-%H%M%S).db
+              backup=$(docker volume inspect -f '{{ .Mountpoint }}' archive-docker_stt_backup)
+              ls -1 "$backup"/pre-deploy-*.db | sort | head -n -3 | xargs -r rm -f
+            fi
 
-      - name: Check
-        run: |
-          sleep 5
-          ssh "$HOST" "systemctl is-active archive-stt && curl -sf localhost:$PORT/health"
+            # its lines in .env, the rest kept as is (in place: .env keeps its owner and mode); quoted: compose
+            # takes them literally
+            [ -n "$AI_TRNS_URL" ] || { echo "no ARCHIVE_STT_AI_TRNS_URL in the GitHub environment"; exit 1; }
+            tmp=$(mktemp)
+            { grep -vE '^ARCHIVE_STT_(IMAGE|VERSION|AI_TRNS_URL|AI_TRNS_KEY)=' .env || true
+              printf "ARCHIVE_STT_IMAGE=%s\nARCHIVE_STT_VERSION=%s\nARCHIVE_STT_AI_TRNS_URL='%s'\nARCHIVE_STT_AI_TRNS_KEY='%s'\n" \
+                "$IMAGE" "$VERSION" "$AI_TRNS_URL" "$AI_TRNS_KEY"; } > "$tmp"
+            cat "$tmp" > .env && rm -f "$tmp"
+
+            # the private package: logged in for this pull only, in a config of its own (root's ~/.docker untouched;
+            # the compose plugin is the system's), with the run's token (it ends with the run)
+            cfg=$(mktemp -d)
+            trap 'rm -rf "$cfg"' EXIT
+            printf '%s' "$REGISTRY_TOKEN" | DOCKER_CONFIG=$cfg docker login ghcr.io -u "$REGISTRY_USER" --password-stdin >/dev/null
+            DOCKER_CONFIG=$cfg $dc pull archive_stt
+            rm -rf "$cfg"
+            $dc up -d --no-deps archive_stt
+
+            # healthy within 2 minutes, else its log and fail
+            for i in $(seq 60); do
+              s=$(docker inspect -f '{{ .State.Health.Status }}' "$($dc ps -q archive_stt)")
+              [ "$s" = healthy ] && break
+              sleep 2
+            done
+            if [ "$s" != healthy ]; then
+              echo "archive_stt: $s"
+              $dc logs --tail 100 archive_stt
+              exit 1
+            fi
+
+            # nginx keeps the old container's address until reloaded
+            docker compose exec -T nginx nginx -s reload
+            sleep 1
+            curl -sf http://127.0.0.1/archive-stt/health
+            echo
+            echo "archive_stt $VERSION on ${{ inputs.environment }}"

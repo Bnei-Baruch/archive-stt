@@ -1,35 +1,46 @@
-// Package migrations: the SQLite schema, applied in file name order at every start (each is idempotent).
+// Package migrations: the database schema as versioned goose migrations (github.com/pressly/goose), one directory
+// per database: sqlite/ now; a postgres/ with the same version numbers when the store moves there. Applied at every
+// start by Apply; the version is in the table goose_db_version.
+//
+// A new migration: the next number, NNNNN_what.sql with -- +goose Up and -- +goose Down (or a Go migration, for a
+// change of data SQL cannot make). Never edit one that is applied somewhere: add the next.
 package migrations
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"fmt"
-	"sort"
+	"io/fs"
+	"log/slog"
+
+	"github.com/pressly/goose/v3"
 )
 
-//go:embed *.sql
+//go:embed sqlite/*.sql
 var files embed.FS
 
-// Apply runs every migration in name order
+// SQLite is the provider of the SQLite schema on db
+func SQLite(db *sql.DB) (*goose.Provider, error) {
+	fsys, err := fs.Sub(files, "sqlite")
+	if err != nil {
+		return nil, err
+	}
+	return goose.NewProvider(goose.DialectSQLite3, db, fsys)
+}
+
+// Apply applies the migrations db does not have yet
 func Apply(db *sql.DB) error {
-	entries, err := files.ReadDir(".")
+	p, err := SQLite(db)
 	if err != nil {
 		return err
 	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		names = append(names, e.Name())
+	res, err := p.Up(context.Background())
+	if err != nil {
+		return fmt.Errorf("migrations: %w", err)
 	}
-	sort.Strings(names)
-	for _, name := range names {
-		b, err := files.ReadFile(name)
-		if err != nil {
-			return err
-		}
-		if _, err := db.Exec(string(b)); err != nil {
-			return fmt.Errorf("migration %s: %w", name, err)
-		}
+	for _, r := range res {
+		slog.Info("migration applied", "version", r.Source.Version, "file", r.Source.Path, "took", r.Duration)
 	}
 	return nil
 }
