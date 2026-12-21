@@ -1,18 +1,20 @@
 name: CI/CD
 
 # CI: every push and pull request runs the tests.
-# Image: a push to master and every manual run build bneibaruch/archive_stt:gh_<run number> (and :latest from
-# master) and push it to Docker Hub. Nothing is deployed by a push.
+# Image: a push to master and every manual run build ghcr.io/bnei-baruch/archive-stt:gh_<run number> (and :latest
+# from master) and push it to GitHub's registry (GHCR; for now: bneibaruch/archive_stt on Docker Hub is not there
+# yet). The package is private: the deploy logs the host in for the pull with the run's token, then forgets it.
+# Nothing is deployed by a push.
 # CD: only a manual run (Actions -> CI/CD -> Run workflow, any branch; staging or production) deploys its image to
 # that archive host, in archive-docker (/root/archive-docker, docker-compose-stt.yml): the shared volumes' dirs
 # for the service, a copy of the database by the running container (the new image may migrate it; the last 5
 # kept), its lines in .env (below), pull, up, wait until healthy (else its log and fail), nginx reload, /health
 # through nginx.
-# .env: the deploy writes ARCHIVE_STT_VERSION and, from the GitHub environment (staging / production) of the same
+# .env: the deploy writes ARCHIVE_STT_IMAGE, ARCHIVE_STT_VERSION and, from the GitHub environment (staging / production) of the same
 # name, its secrets ARCHIVE_STT_AI_TRNS_URL and ARCHIVE_STT_AI_TRNS_KEY (ai-trns as that host reaches it): a change
 # by hand on the host is undone by the next deploy. The other settings: docker-compose-stt.yml and the defaults.
-# Organization secrets, as archive-my and archive-backend: BBDEPLOYMENT_DOCKERHUB_USERNAME / _PASSWORD,
-# ARCHIVE_HOST_STAGING / _PRODUCTION, BBDEPLOYMENT_SSH_PRIVATE_KEY, SSH_PROXY_HOST, SSH_PROXY_USERNAME.
+# Organization secrets, as archive-my and archive-backend: ARCHIVE_HOST_STAGING / _PRODUCTION,
+# BBDEPLOYMENT_SSH_PRIVATE_KEY, SSH_PROXY_HOST, SSH_PROXY_USERNAME.
 on:
   push:
   pull_request:
@@ -27,9 +29,12 @@ on:
           - staging
           - production
 
-# the token only reads the repo (checkout); Docker Hub and the hosts take their own secrets
+# the token reads the repo; the image job also writes the package, the deploy reads it (the hosts take their own key)
 permissions:
   contents: read
+
+env:
+  IMAGE: ghcr.io/bnei-baruch/archive-stt
 
 jobs:
   test:
@@ -49,13 +54,17 @@ jobs:
     needs: test
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v7
 
       - uses: docker/login-action@v3
         with:
-          username: ${{ secrets.BBDEPLOYMENT_DOCKERHUB_USERNAME }}
-          password: ${{ secrets.BBDEPLOYMENT_DOCKERHUB_PASSWORD }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: docker/build-push-action@v6
         with:
@@ -63,8 +72,11 @@ jobs:
           push: true
           # :latest only from master: a branch deployed by hand does not move it
           tags: |
-            bneibaruch/archive_stt:gh_${{ github.run_number }}
-            ${{ github.ref == 'refs/heads/master' && 'bneibaruch/archive_stt:latest' || '' }}
+            ${{ env.IMAGE }}:gh_${{ github.run_number }}
+            ${{ github.ref == 'refs/heads/master' && format('{0}:latest', env.IMAGE) || '' }}
+          # the package is linked to this repo (and its access)
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           build-args: |
             PRE_RELEASE=gh_${{ github.run_number }}
 
@@ -73,6 +85,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
+    permissions:
+      packages: read
     concurrency:
       group: deploy-${{ inputs.environment }}
       cancel-in-progress: false
@@ -88,7 +102,10 @@ jobs:
       - name: Deploy gh_${{ github.run_number }} to ${{ inputs.environment }}
         uses: appleboy/ssh-action@v1.0.0
         env:
+          IMAGE: ${{ env.IMAGE }}
           VERSION: gh_${{ github.run_number }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AI_TRNS_URL: ${{ secrets.ARCHIVE_STT_AI_TRNS_URL }}
           AI_TRNS_KEY: ${{ secrets.ARCHIVE_STT_AI_TRNS_KEY }}
         with:
@@ -100,7 +117,7 @@ jobs:
           proxy_key: ${{ secrets.BBDEPLOYMENT_SSH_PRIVATE_KEY }}
           command_timeout: 15m
           # to the script as variables: the key is on no command line
-          envs: VERSION,AI_TRNS_URL,AI_TRNS_KEY
+          envs: IMAGE,VERSION,REGISTRY_USER,REGISTRY_TOKEN,AI_TRNS_URL,AI_TRNS_KEY
           script: |
             set -euo pipefail
             cd /root/archive-docker
@@ -124,12 +141,18 @@ jobs:
             # takes them literally
             [ -n "$AI_TRNS_URL" ] || { echo "no ARCHIVE_STT_AI_TRNS_URL in the GitHub environment"; exit 1; }
             tmp=$(mktemp)
-            { grep -vE '^ARCHIVE_STT_(VERSION|AI_TRNS_URL|AI_TRNS_KEY)=' .env || true
-              printf "ARCHIVE_STT_VERSION=%s\nARCHIVE_STT_AI_TRNS_URL='%s'\nARCHIVE_STT_AI_TRNS_KEY='%s'\n" \
-                "$VERSION" "$AI_TRNS_URL" "$AI_TRNS_KEY"; } > "$tmp"
+            { grep -vE '^ARCHIVE_STT_(IMAGE|VERSION|AI_TRNS_URL|AI_TRNS_KEY)=' .env || true
+              printf "ARCHIVE_STT_IMAGE=%s\nARCHIVE_STT_VERSION=%s\nARCHIVE_STT_AI_TRNS_URL='%s'\nARCHIVE_STT_AI_TRNS_KEY='%s'\n" \
+                "$IMAGE" "$VERSION" "$AI_TRNS_URL" "$AI_TRNS_KEY"; } > "$tmp"
             cat "$tmp" > .env && rm -f "$tmp"
 
-            $dc pull archive_stt
+            # the private package: logged in for this pull only, in a config of its own (root's ~/.docker untouched;
+            # the compose plugin is the system's), with the run's token (it ends with the run)
+            cfg=$(mktemp -d)
+            trap 'rm -rf "$cfg"' EXIT
+            printf '%s' "$REGISTRY_TOKEN" | DOCKER_CONFIG=$cfg docker login ghcr.io -u "$REGISTRY_USER" --password-stdin >/dev/null
+            DOCKER_CONFIG=$cfg $dc pull archive_stt
+            rm -rf "$cfg"
             $dc up -d --no-deps archive_stt
 
             # healthy within 2 minutes, else its log and fail

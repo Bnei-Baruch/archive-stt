@@ -173,7 +173,7 @@ curl -X POST 'http://127.0.0.1:8770/cus/5JBUHZoo/markup'
 
 ## Docker
 
-Образ `bneibaruch/archive_stt:gh_<N>`: статический бинарник на `distroless/static` (пользователь `nonroot`, 65532)
+Образ `ghcr.io/bnei-baruch/archive-stt:gh_<N>` (пока в GHCR: `bneibaruch/archive_stt` в Docker Hub ещё не заведён): статический бинарник на `distroless/static` (пользователь `nonroot`, 65532)
 и статический ffmpeg; проверка здоровья — `archive-stt health` (при старте каждые 2 с, потом каждые 30 с).
 Работает в [archive-docker](https://github.com/Bnei-Baruch/archive-docker) (`docker-compose-stt.yml`), рядом с
 archive-backend:
@@ -210,18 +210,20 @@ MDB — локальная `postgres_mdb`, ai-trns — по сети (ai-tools `
 
 **GitHub Actions** (`.github/workflows/ci-cd.yml`):
 - push и pull request — тесты;
-- push в master — ещё образ `bneibaruch/archive_stt:gh_<N>` и `:latest` в Docker Hub; **ничего не деплоится**;
+- push в master — ещё образ `ghcr.io/bnei-baruch/archive-stt:gh_<N>` и `:latest` (GHCR, приватный пакет); **ничего не
+  деплоится**;
 - Actions → CI/CD → Run workflow (любая ветка) → `staging` / `production` — тесты, образ `gh_<N>` и деплой на этот
   хост: каталоги в общих томах → копия базы работающим контейнером (`pre-deploy-*.db`, последние 5; новый образ
   может её мигрировать) → свои строки в `.env` (ниже) → `pull`, `up -d --no-deps archive_stt` → ждём
   `healthy` до 2 минут (иначе — лог и ошибка) → `nginx -s reload` → `/archive-stt/health` через nginx.
 
-Секреты организации — те же, что у archive-my и archive-backend: `BBDEPLOYMENT_DOCKERHUB_USERNAME` / `_PASSWORD`,
+Образ пушится встроенным токеном прогона (`packages: write`); хост скачивает приватный пакет, войдя в ghcr.io токеном
+прогона только на время pull, во временном конфиге. Секреты организации — те же, что у archive-my и archive-backend:
 `ARCHIVE_HOST_STAGING` / `_PRODUCTION`, `BBDEPLOYMENT_SSH_PRIVATE_KEY`, `SSH_PROXY_HOST`, `SSH_PROXY_USERNAME`.
 
-Настройки сервиса: деплой пишет в `.env` archive-docker `ARCHIVE_STT_VERSION=gh_<N>` и секреты GitHub Environment
-того же имени (`staging` / `production`, Settings → Environments): `ARCHIVE_STT_AI_TRNS_URL` (ai-trns, как его видит
-этот хост) и `ARCHIVE_STT_AI_TRNS_KEY`. Остальные строки `.env` не трогаются; эти, поправленные на хосте руками,
+Настройки сервиса: деплой пишет в `.env` archive-docker `ARCHIVE_STT_IMAGE` (реестр образа),
+`ARCHIVE_STT_VERSION=gh_<N>` и секреты GitHub Environment того же имени (`staging` / `production`, Settings →
+Environments): `ARCHIVE_STT_AI_TRNS_URL` (ai-trns, как его видит этот хост) и `ARCHIVE_STT_AI_TRNS_KEY`. Остальные строки `.env` не трогаются; эти, поправленные на хосте руками,
 следующий деплой перепишет. Прочие настройки — в `docker-compose-stt.yml` (MDB — `postgres_mdb` с
 `MDB_USER`/`MDB_PASSWORD` из `.env`) и умолчания кода.
 
